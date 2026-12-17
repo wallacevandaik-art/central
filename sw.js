@@ -1,7 +1,7 @@
 /* Central de Gestão — guarda a tela do app no aparelho para abrir mesmo sem internet.
    Os dados continuam indo para a planilha; aqui só ficam os arquivos da tela.
    Ao publicar uma versão nova da tela, troque o número abaixo. */
-const VERSAO = 'central-1.3.2';
+const VERSAO = 'central-1.3.3';
 const FONTES = 'central-fontes';
 const BASE = ['./', './index.html', './manifest.webmanifest', './icone-192.png', './icone-512.png'];
 

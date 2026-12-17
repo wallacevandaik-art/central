@@ -245,7 +245,7 @@
   .lista{display:flex;flex-direction:column}
   .linha{display:flex;align-items:center;gap:10px;padding:11px 2px;border-bottom:1px solid var(--line);min-width:0}
   .linha:last-child{border-bottom:0}
-  .linha-main{flex:1;min-width:0}.linha-main b{display:block;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .linha-main{flex:1;min-width:0}.linha-main b{display:block;font-size:14px;white-space:normal;overflow-wrap:anywhere}
   .linha-acoes{display:flex;gap:6px;flex:none}
   .ponto{width:12px;height:12px;border-radius:50%;flex:none;border:1px solid rgba(0,0,0,.08)}
   .selo{font-size:12px;font-weight:600;padding:3px 8px;border-radius:20px;background:var(--surface-3);color:var(--text-soft);white-space:nowrap}
@@ -405,7 +405,7 @@
   .in-card-cab button{background:transparent;color:var(--muted);font-size:12px;font-weight:600;padding:2px 0}.in-card-cab button:hover{color:var(--primary)}
   .in-item{display:flex;align-items:center;gap:11px;padding:9px 0;border-bottom:1px solid var(--line);min-width:0;font-size:14px}
   .in-item:last-child{border-bottom:0}
-  .in-item .txt{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .in-item .txt{flex:1;min-width:0;white-space:normal;overflow-wrap:anywhere}
   .in-item .txt.feito{color:var(--muted);text-decoration:line-through}
   .in-item .meta{font-size:12px;color:var(--muted);flex:none}.in-item .meta.neg{color:var(--red)}
   .circ{width:22px;height:22px;border-radius:50%;border:1.5px solid var(--line-strong);background:transparent;color:transparent;display:grid;place-items:center;font-size:14px;font-weight:800;flex:none;transition:all .12s}
@@ -441,7 +441,7 @@
   .fn-filtros{display:flex;gap:10px;align-items:center;flex-wrap:wrap;justify-content:space-between}
   .fn-filtros select{width:auto;max-width:240px;padding:7px 10px;font-size:14px}
   .fn-linha{cursor:pointer}.fn-linha:hover .txt{color:var(--primary-strong)}
-  .fn-sub{display:block;font-size:12px;color:var(--muted);margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .fn-sub{display:block;font-size:12px;color:var(--muted);margin-top:2px;white-space:normal;overflow-wrap:anywhere}
   .fn-valor{font-size:14px;font-weight:700;flex:none;white-space:nowrap}
   .fn-ponto{width:10px;height:10px;border-radius:50%;flex:none}
   .fn-dia{font-size:12px;font-weight:700;color:var(--muted);padding:12px 0 2px;text-transform:none}
@@ -784,8 +784,9 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.3.2';
+  const VERSAO_TELA = '1.3.3';
   const NOVIDADES = [
+    'Nomes longos (compromissos, tarefas, lançamentos) aparecem completos, quebrando para a linha de baixo, sem a tela passar da largura do celular.',
     'Corrigido: no celular, nomes longos (compromissos, tarefas) faziam a tela ficar mais larga que o aparelho.',
     'A versão mostrada no menu agora é a do app, com a do servidor ao lado quando forem diferentes.',
     'O app instalado abre na hora com a tela guardada no aparelho; quando houver versão nova, aparece um aviso para atualizar.',
