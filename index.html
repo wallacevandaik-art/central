@@ -83,6 +83,7 @@
 
     /** Tela de conexão, que cobre o app. trocando = aberta de Configurações (pode fechar). */
     function tela(msg, trocando) {
+      window.dispatchEvent(new Event('cg:sem-conexao'));
       let el = document.getElementById('conexaoTela');
       const atual = ler() || { url: '', chave: '' };
       if (!el) {
@@ -652,10 +653,31 @@
     .menu-inferior .menu-item .ic svg.i{width:22px;height:22px}
   }
   @media(max-width:560px){.menu-inferior .menu-item{font-size:12px}.stat .val{font-size:20px}}
+  /* ===== v1.3.0: tela de abertura e topo no celular ===== */
+  .abertura{position:fixed;inset:0;z-index:9998;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#202428;background-image:linear-gradient(160deg,#272B30 0%,#1C1F23 100%);transition:opacity .35s ease}
+  [data-tema="claro"] .abertura{background:#F4F3EE;background-image:none}
+  .abertura.sumindo{opacity:0;pointer-events:none}
+  .abertura-marca{width:76px;height:76px;border-radius:20px;display:flex;align-items:center;justify-content:center;background:linear-gradient(180deg,#384A2A,#1F2818);box-shadow:0 10px 30px rgba(0,0,0,.35)}
+  .abertura-marca svg{width:42px;height:42px;fill:none;stroke:#E3D7AE;stroke-width:1.8;stroke-linejoin:round}
+  .abertura-nome{font:700 17px Inter,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#C9CED3;letter-spacing:-.2px}
+  [data-tema="claro"] .abertura-nome{color:#3F4536}
+  .abertura-barra{width:120px;height:3px;border-radius:3px;background:rgba(147,167,99,.25);overflow:hidden}
+  .abertura-barra::after{content:"";display:block;width:40%;height:100%;background:#93A763;border-radius:3px;animation:abertura-anda 1.1s ease-in-out infinite}
+  @keyframes abertura-anda{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}
+  @media(max-width:860px){
+    #topoEyebrow{display:none}
+    .topo{flex-wrap:nowrap;align-items:center}
+    .topo>div:first-child{min-width:0}
+    .topo h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .topo-acoes{flex-wrap:nowrap;flex-shrink:0}
+    .topo-acoes .btn{padding:8px 10px;font-size:13px}
+  }
+  .vazio-acao{display:flex;flex-direction:column;align-items:center;gap:10px}
 </style>
 
 </head>
 <body>
+<div class="abertura" id="abertura" aria-hidden="true"><div class="abertura-marca"><svg viewBox="0 0 24 24"><path d="M12 3 20 12l-8 9-8-9 8-9Z"/><path d="m12 8 4 4-4 4-4-4 4-4Z"/></svg></div><div class="abertura-nome">Central de Gestão</div><div class="abertura-barra"></div></div>
 <div class="app">
   <aside class="sidebar" aria-label="Navegação principal">
     <div class="brand"><span class="brand-mark"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 20 12l-8 9-8-9 8-9Z"/><path d="m12 8 4 4-4 4-4-4 4-4Z"/></svg></span><div><b>Central de Gestão</b><small id="brandVersao">—</small></div></div>
@@ -762,7 +784,14 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.2.0';
+  const VERSAO_TELA = '1.3.0';
+  const NOVIDADES = [
+    'Tarefas mensais no dia 29, 30 ou 31 voltam ao dia certo depois de fevereiro.',
+    'Gravação reenviada enquanto a anterior ainda está salvando não é gravada duas vezes.',
+    'Compras parceladas são gravadas de uma vez só: ou entram todas as parcelas, ou nenhuma.',
+    'Erros inesperados do servidor aparecem aqui em Configurações › Sistema.',
+    'Tela de abertura com o logo, topo mais limpo no celular e contagem certa de avisos na Visão geral.'
+  ];
 
   /* ---------- datas aaaa-mm-dd (sem fuso) ---------- */
   const maiuscula = t => t.charAt(0).toUpperCase() + t.slice(1);
@@ -790,11 +819,13 @@ const Central = (() => {
   /** Falha de conexão (pode tentar de novo depois) ou erro de verdade (dado inválido etc.)? */
   const erroFalha = e => { const bruto = (e && e.message) || String(e);
     return Object.assign(new Error(traduzirFalha(e)), { rede: !navigator.onLine || /NetworkError|Failed to fetch|network|server error|try again|HTTP 0/i.test(bruto) }); };
+  /** Erro devolvido pelo servidor. emAndamento = a mesma gravação ainda está sendo feita: tenta de novo depois, como falta de rede. */
+  const erroResposta = r => Object.assign(new Error((r && r.erro) || 'Resposta inválida do servidor.'), { rede: !!(r && r.emAndamento) });
   function api(acao, dados) {
     return new Promise((ok, falha) => {
       const t = setTimeout(() => falha(semResposta()), LIMITE_RESPOSTA_MS);
       Conexao.chamar(acao, dados || {})
-        .then(r => { clearTimeout(t); r && r.ok ? ok(r.dados) : falha(new Error((r && r.erro) || 'Resposta inválida do servidor.')); },
+        .then(r => { clearTimeout(t); r && r.ok ? ok(r.dados) : falha(erroResposta(r)); },
               e => { clearTimeout(t); falha(erroFalha(e)); });
     });
   }
@@ -813,7 +844,7 @@ const Central = (() => {
       Conexao.chamar(acao, Object.assign({}, dados || {}, { _tela: { acao: telaAcao, args: telaArgs || {} } }))
         .then(r => {
           clearTimeout(t);
-          if (!r || !r.ok) return falha(new Error((r && r.erro) || 'Resposta inválida do servidor.'));
+          if (!r || !r.ok) return falha(erroResposta(r));
           if (r.tela) guardar(telaAcao, telaArgs || {}, r.tela);
           ok({ dados: r.dados, tela: r.tela || null });
         }, e => { clearTimeout(t); falha(erroFalha(e)); });
@@ -1071,7 +1102,7 @@ const Central = (() => {
       <small>${esc(i.rotulo)}</small></div>`; }).join('')}</div>`;
   }
 
-  return { iniciar, ir, api, aviso, abrirModal, fecharModal, confirmar, executar, esc, $, estado, datas, dinheiro, minutos, acoesTopo, NOMES_MES, num, etapasHTML, ligarEtapas, barraProgresso, barras, colunas, apiTela, lerRapido, guardar, digitando, gravarOuGuardar, lerFila };
+  return { iniciar, ir, api, aviso, abrirModal, fecharModal, confirmar, executar, esc, $, estado, datas, dinheiro, minutos, acoesTopo, NOMES_MES, num, etapasHTML, ligarEtapas, barraProgresso, barras, colunas, apiTela, lerRapido, guardar, digitando, gravarOuGuardar, lerFila, VERSAO_TELA, NOVIDADES };
 })();
 </script>
 
@@ -1122,10 +1153,11 @@ const ModInicio = (() => {
     const icNivel = n => n === 'erro' ? 'erro' : n === 'aviso' ? 'alerta' : 'info';
     const pede = d.alertas.slice(0, 8).map(a => `<button class="in-pede ${a.nivel}" data-ir="${a.ir}"><span class="in-pede-ic">${ic(icNivel(a.nivel))}</span><span class="txt">${esc(a.texto)}</span>${ic('dir', 'seta')}</button>`).join('')
       + (faltam > 0 ? `<button class="in-pede info" data-ir="habitos"><span class="in-pede-ic">${ic('habitos')}</span><span class="txt">${pl(faltam, 'hábito para marcar', 'hábitos para marcar')}</span>${ic('dir', 'seta')}</button>` : '');
+    const nPede = d.alertas.length + (faltam > 0 ? 1 : 0);
     raiz.innerHTML = `
       <div class="in-ola"><div class="eyebrow">${esc(datas.extenso(d.hoje))}</div><h2>${saudacao()}!</h2><div class="in-frase">${resumoFrase()}</div></div>
 
-      <div class="painel"><div class="painel-cab"><h2>Pede você hoje</h2>${d.alertas.length ? `<span class="tiny">${pl(d.alertas.length, 'aviso', 'avisos')}</span>` : ''}</div>
+      <div class="painel"><div class="painel-cab"><h2>Pede você hoje</h2>${nPede ? `<span class="tiny">${pl(nPede, 'aviso', 'avisos')}</span>` : ''}</div>
         ${pede ? `<div class="in-pede-lista">${pede}</div>` : `<div class="vazio">${ic('check')} Nada pendente agora.</div>`}
         ${d.alertas.length > 8 ? `<div class="tiny" style="margin-top:8px">+ ${pl(d.alertas.length - 8, 'outro aviso', 'outros avisos')}</div>` : ''}</div>
 
@@ -1155,7 +1187,7 @@ const ModInicio = (() => {
 
       <div class="grade g2">
         <div class="painel"><div class="painel-cab"><h2>Metas</h2><button class="btn fantasma no-print" data-ir="metas">Ver metas ${ic('dir')}</button></div>
-          ${d.metas.map(m => `<div style="margin-bottom:12px"><b>${esc(m.Nome)}</b><div style="margin-top:4px">${barraProgresso(m.progresso, m.ritmo)}</div></div>`).join('') || '<div class="vazio">Nenhuma meta ativa.</div>'}</div>
+          ${d.metas.map(m => `<div style="margin-bottom:12px"><b>${esc(m.Nome)}</b><div style="margin-top:4px">${barraProgresso(m.progresso, m.ritmo)}</div></div>`).join('') || '<div class="vazio vazio-acao"><span>Nenhuma meta ativa.</span><button class="btn sec peq" data-clicar="__metas">Criar uma meta</button></div>'}</div>
         <div class="painel"><div class="painel-cab"><h2>Projetos</h2><button class="btn fantasma no-print" data-ir="projetos">Ver projetos ${ic('dir')}</button></div>
           ${d.projetos.map(p => `<div style="margin-bottom:12px"><b>${esc(p.Nome)}</b>${p.atrasadas ? ` <span class="selo erro">${pl(p.atrasadas, 'atrasada', 'atrasadas')}</span>` : ''}<div style="margin-top:4px">${barraProgresso(p.progresso, p.ritmo)}</div></div>`).join('') || '<div class="vazio">Nenhum projeto ativo.</div>'}</div>
       </div>`;
@@ -1768,7 +1800,7 @@ const ModTrading = (() => {
   /* ================= carregamento ================= */
   function render(el) {
     raiz = el;
-    acoesTopo(`<button class="btn sec" id="trLimites" title="Limite de perda e de operações por dia">${ic('erro')} Limites</button><button class="btn" id="trNova">${ic('add')} Nova operação</button>`);
+    acoesTopo(`<button class="btn sec" id="trLimites" title="Limite de perda e de operações por dia">${ic('erro')}<span class="so-pc"> Limites</span></button><button class="btn" id="trNova">${ic('add')} Nova operação</button>`);
     $f('trNova').onclick = async () => {
       if (!st.d || !$f('trFormPainel')) return aviso('Aguarde as operações carregarem…');
       if (st.d.hojeStatus && st.d.hojeStatus.parar && !await confirmar('Limite do dia atingido', 'Você já bateu o seu limite de hoje. A regra que você mesmo definiu diz para parar. Registrar mesmo assim?', 'Registrar mesmo assim')) return;
@@ -1869,7 +1901,7 @@ const ModTrading = (() => {
           <span class="dir ${t.Direcao === 'Compra' ? 'c' : 'v'}">${t.Direcao === 'Compra' ? 'C' : 'V'}</span>
           <div class="linha-main"><b>${esc(t.Ativo)} · ${esc(t.Direcao)} · ${esc(t.Lote)} ${Number(t.Lote) === 1 ? 'lote' : 'lotes'}</b><div class="tiny">Entrada ${esc(t.Entrada)} em ${datas.br(t.AberturaData)} ${esc(t.AberturaHora)} · ${esc(t.Conta || '—')} · ${esc(t.Corretora || '—')}</div></div>
           <div class="linha-acoes"><button class="btn peq" data-fechar="${t.ID}">Fechar</button><button class="btn sec peq" data-editar="${t.ID}">Editar</button></div>
-        </div>`).join('') : '<div class="vazio">Nenhuma operação em aberto.</div>'}</div>
+        </div>`).join('') : '<div class="vazio vazio-acao"><span>Nenhuma operação em aberto.</span><button class="btn sec peq" data-clicar="trNova">+ Registrar operação</button></div>'}</div>
       </div>
 
       <div class="painel">
@@ -2417,7 +2449,7 @@ const ModAgenda = (() => {
       html += `<div class="ag-dia-lista ${d === hoje ? 'hoje' : ''}"><div class="ag-dia-cab"><b>${esc(datas.extenso(d))}</b>${d === hoje ? ' <span class="selo ok">hoje</span>' : ''}<button class="btn fantasma" data-novo="${d}">+ adicionar</button></div>
         ${evs.length ? evs.map(e => cartao(e, sob)).join('') : '<div class="tiny" style="padding:6px 2px">Nada marcado.</div>'}</div>`;
     }
-    return html + (n ? '' : '<div class="vazio">Nenhum compromisso neste período.</div>');
+    return html + (n ? '' : '<div class="vazio vazio-acao"><span>Nenhum compromisso neste período.</span><button class="btn sec peq" data-clicar="agNovo">+ Novo compromisso</button></div>');
   }
 
   function visaoSemana(hoje) {
@@ -2690,7 +2722,7 @@ const ModTarefas = (() => {
           <select id="taProj">${op(d.projetos, st.proj, 'Todos os projetos')}</select>
           <select id="taPrior"><option value="">Todas as prioridades</option>${Object.keys(PRIOR).map(k => `<option value="${k}" ${st.prior === k ? 'selected' : ''}>${PRIOR[k][0]}</option>`).join('')}</select>
         </div>
-        <div class="lista">${itens || `<div class="vazio">${st.filtro === 'foco' ? 'Nada atrasado nem para hoje.' : 'Nenhuma tarefa neste filtro.'}</div>`}</div>
+        <div class="lista">${itens || `<div class="vazio vazio-acao"><span>${st.filtro === 'foco' ? 'Nada atrasado nem para hoje.' : 'Nenhuma tarefa neste filtro.'}</span><button class="btn sec peq" data-clicar="taNova">+ Nova tarefa</button></div>`}</div>
         ${lista.length > 300 ? '<div class="tiny">Mostrando as 300 primeiras. Use os filtros.</div>' : ''}
       </div>`;
     ligar();
@@ -4142,6 +4174,13 @@ const ModConfig = (() => {
         <span>Planilha</span><b><a href="${esc(s.planilha.url)}" target="_blank" rel="noopener">${esc(s.planilha.nome)}</a></b>
         <span>Instalado em</span><b>${esc(s.instaladoEm || '—')}</b>
       </div></div>
+      <div class="painel"><div class="painel-cab"><h2>Erros recentes do servidor</h2>${(s.erros || []).length ? '<button class="btn sec peq" id="cfgLimparErros">Limpar</button>' : ''}</div>
+        ${(s.erros || []).length ? `<div class="lista">${s.erros.map(x => `<div class="linha"><div class="linha-main"><b>${esc(x.onde)}</b><div class="tiny">${esc(x.erro)}</div></div><span class="tiny muted">${esc(x.em)}</span></div>`).join('')}</div>
+          <div class="tiny" style="margin-top:8px">Só aparecem falhas inesperadas (do Google ou do sistema), não avisos de preenchimento. Se algo se repetir, anote e me mostre.</div>`
+        : `<div class="vazio">${ic('check')} Nenhum erro registrado.</div>`}</div>
+      <div class="painel"><h2 style="margin-bottom:8px">Sobre</h2><div class="kv">
+        <span>Tela</span><b>${esc(Central.VERSAO_TELA)}</b><span>Servidor</span><b>${esc(s.versao)}</b></div>
+        <div style="margin-top:12px"><b>Novidades da versão ${esc(Central.VERSAO_TELA)}</b><ul class="tiny" style="margin:6px 0 0 18px;line-height:1.6">${Central.NOVIDADES.map(n => `<li>${esc(n)}</li>`).join('')}</ul></div></div>
       <div class="painel"><h2 style="margin-bottom:8px">Integrações</h2><div class="lista">${s.integracoes.map(i => `<div class="linha"><div class="linha-main"><b>${esc(i.nome)}</b><div class="tiny">${esc(i.detalhe)}</div></div><span class="selo aviso">${esc(i.estado)}</span></div>`).join('')}</div></div>
       <div class="painel"><h2 style="margin-bottom:8px">Registros por aba</h2><table><thead><tr><th>Aba</th><th>Ativos</th><th>Excluídos</th></tr></thead><tbody>
         ${s.contagem.map(c => `<tr><td>${esc(c.aba)}</td><td>${c.ativos}</td><td class="muted">${c.excluidos}</td></tr>`).join('')}
@@ -4151,6 +4190,8 @@ const ModConfig = (() => {
         <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn sec peq" id="cfgConexao">Trocar conexão</button>
         <button class="btn sec peq ${Conexao.podeInstalar() ? '' : 'hide'}" data-instalar>Instalar como aplicativo</button>
         <button class="btn perigo peq" id="cfgDesconectar">Desconectar este aparelho</button></div></div>`);
+    const le = document.getElementById('cfgLimparErros');
+    if (le) le.onclick = () => executar(le, () => api('sistema.limparErros'), 'Lista de erros limpa.').then(carregarSistema, () => {});
     if (!Conexao.noGoogle()) {
       document.getElementById('cfgConexao').onclick = () => Conexao.tela('', true);
       corpo.querySelectorAll('[data-instalar]').forEach(b => b.onclick = Conexao.instalar);
@@ -4170,6 +4211,25 @@ const ModConfig = (() => {
 </script>
 
 <script>
+/* Botões dos estados vazios (v1.3.0): acionam o botão principal da tela, ou abrem outro módulo. */
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('[data-clicar]');
+  if (!b) return;
+  const id = b.dataset.clicar;
+  if (id.indexOf('__') === 0) { const m = document.querySelector('[data-mod="' + id.slice(2) + '"]'); if (m) m.click(); return; }
+  const alvo = document.getElementById(id); if (alvo) alvo.click();
+});
+/* Tela de abertura (v1.3.0): some quando a primeira tela tiver conteúdo de verdade (ou em 12 s). */
+(function () {
+  const ab = document.getElementById('abertura'), tela = document.getElementById('tela');
+  if (!ab) return;
+  let feito = false;
+  const sumir = () => { if (feito) return; feito = true; ab.classList.add('sumindo'); setTimeout(() => ab.remove(), 400); };
+  const pronto = () => tela && tela.children.length && !tela.querySelector(':scope > .carregando');
+  if (tela) new MutationObserver((l, o) => { if (pronto()) { o.disconnect(); sumir(); } }).observe(tela, { childList: true });
+  setTimeout(sumir, 12000);
+  window.addEventListener('cg:sem-conexao', sumir);
+})();
 /* Partida: fora do Google, sem conexão salva, mostra a tela de conexão antes do app. */
 if (!Conexao.noGoogle() && !Conexao.ler()) Conexao.tela();
 else Central.iniciar();
