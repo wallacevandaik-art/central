@@ -784,8 +784,9 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.3.0';
+  const VERSAO_TELA = '1.3.1';
   const NOVIDADES = [
+    'O app instalado abre na hora com a tela guardada no aparelho; quando houver versão nova, aparece um aviso para atualizar.',
     'Tarefas mensais no dia 29, 30 ou 31 voltam ao dia certo depois de fevereiro.',
     'Gravação reenviada enquanto a anterior ainda está salvando não é gravada duas vezes.',
     'Compras parceladas são gravadas de uma vez só: ou entram todas as parcelas, ou nenhuma.',
@@ -4236,6 +4237,15 @@ else Central.iniciar();
 /* Funciona sem internet: guarda a tela no aparelho (só no app instalado, fora do Google). */
 if (!Conexao.noGoogle() && 'serviceWorker' in navigator && location.protocol === 'https:') {
   window.addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+  /* v1.3.1: a tela abriu com a cópia do aparelho e chegou uma versão nova: oferece atualizar. */
+  navigator.serviceWorker.addEventListener('message', ev => {
+    if (!ev.data || ev.data.tipo !== 'nova-versao' || document.getElementById('novaVersao')) return;
+    const b = document.createElement('button');
+    b.id = 'novaVersao'; b.className = 'fila-aviso'; b.style.bottom = 'calc(140px + env(safe-area-inset-bottom))';
+    b.textContent = 'Nova versão disponível · tocar para atualizar';
+    b.onclick = () => { if (Central.lerFila().length) Central.aviso('Espere os itens guardados irem para a planilha e toque de novo.', 'erro'); else location.reload(); };
+    document.body.appendChild(b);
+  });
 }
 </script>
 

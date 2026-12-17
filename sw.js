@@ -1,7 +1,7 @@
 /* Central de Gestão — guarda a tela do app no aparelho para abrir mesmo sem internet.
    Os dados continuam indo para a planilha; aqui só ficam os arquivos da tela.
    Ao publicar uma versão nova da tela, troque o número abaixo. */
-const VERSAO = 'central-1.3.0';
+const VERSAO = 'central-1.3.1';
 const FONTES = 'central-fontes';
 const BASE = ['./', './index.html', './manifest.webmanifest', './icone-192.png', './icone-512.png'];
 
@@ -20,27 +20,41 @@ self.addEventListener('fetch', e => {
   if (req.method !== 'GET') return;                       // pedidos à planilha (POST) passam direto
   const url = new URL(req.url);
   if (url.origin === self.location.origin) {
-    if (req.mode === 'navigate' || /\/$|\.html$/.test(url.pathname)) e.respondWith(telaPrimeiroDaRede(req));
+    if (req.mode === 'navigate' || /\/$|\.html$/.test(url.pathname)) e.respondWith(telaPrimeiroDaRede(req, e));
     else e.respondWith(caches.match(req).then(r => r || fetch(req)));
   } else if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') {
     e.respondWith(fonte(req));
   }
 });
 
-/* A tela vem da internet (para pegar atualizações); sem internet ou lenta, abre a guardada. */
-async function telaPrimeiroDaRede(req) {
+/* v1.3.1: a tela abre na hora com a cópia guardada no aparelho. Por trás, busca a versão
+   da internet; se mudou, guarda e avisa a tela ("Nova versão disponível"), que atualiza com um toque.
+   Sem cópia guardada (primeira vez), espera a internet. */
+async function telaPrimeiroDaRede(req, ev) {
   const cache = await caches.open(VERSAO);
-  const rede = fetch(req, { cache: 'no-store' }).then(res => {
-    if (res && res.ok) cache.put('./index.html', res.clone());
+  const guardada = (await cache.match('./index.html')) || (await cache.match('./'));
+  const rede = fetch(req, { cache: 'no-store' }).then(async res => {
+    if (res && res.ok) {
+      const antes = guardada && (guardada.headers.get('etag') || guardada.headers.get('last-modified'));
+      const depois = res.headers.get('etag') || res.headers.get('last-modified');
+      await cache.put('./index.html', res.clone());
+      if (guardada && antes && depois && antes !== depois) await avisarTelas(ev && ev.resultingClientId);
+    }
     return res;
   });
-  try {
-    const res = await Promise.race([rede, new Promise((_, nao) => setTimeout(() => nao(new Error('lenta')), 6000))]);
-    if (res && res.ok) return res;
-    throw new Error('http');
-  } catch (e) {
-    return (await cache.match('./index.html')) || (await cache.match('./')) || rede;
+  if (guardada) { if (ev) ev.waitUntil(rede.catch(() => {})); else rede.catch(() => {}); return guardada; }
+  return rede;
+}
+
+/* Avisa a tela que acabou de abrir (ela pode ainda estar montando: tenta por até 10 s). */
+async function avisarTelas(idNova) {
+  for (let i = 0; i < 20; i++) {
+    const alvo = idNova ? await self.clients.get(idNova) : null;
+    if (alvo) { alvo.postMessage({ tipo: 'nova-versao' }); return; }
+    if (!idNova) break;
+    await new Promise(r => setTimeout(r, 500));
   }
+  (await self.clients.matchAll({ type: 'window' })).forEach(t => t.postMessage({ tipo: 'nova-versao' }));
 }
 
 async function fonte(req) {
