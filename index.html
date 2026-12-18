@@ -808,8 +808,9 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.4.0';
+  const VERSAO_TELA = '1.4.1';
   const NOVIDADES = [
+    'Hábitos: a marcação não some mais e volta quando você marca vários seguidos; na Visão geral a marcação é instantânea.',
     'Atalhos no ícone: segure o ícone do app para ir direto a Hábitos, Novo lançamento, Pix ou Agenda.',
     'Número no ícone com quantas coisas pedem você hoje (atualiza quando a Visão geral abre).',
     'Vibração leve ao marcar hábitos e tarefas, e botões com resposta ao toque.',
@@ -1159,11 +1160,17 @@ const ModInicio = (() => {
   const $i = id => document.getElementById(id);
 
   /** Marcações de hábito ainda guardadas no aparelho aparecem já marcadas. */
-  function sobreporHabitos(x) {
+  // Marcações feitas aqui que a resposta do servidor ainda não mostra (v1.4.1): ver ModHabitos.
+  let tick = 0, dT = 0, confirmadas = [];
+  const emVoo = new Map();   // id -> { id, dia, status, t }
+  function sobreporHabitos(x, t0) {
+    t0 = t0 || 0;
     const f = Central.lerFila().filter(it => (it.acao === 'habitos.marcar' || it.acao === 'habitos.tempo') && x && x.habitos && it.dados.Data === x.hoje);
-    if (!f.length) return x;
+    const locais = x && x.habitos ? confirmadas.filter(c => c.t > t0).concat(Array.from(emVoo.values())).filter(m => m.dia === x.hoje) : [];
+    if (!f.length && !locais.length) return x;
     const q = JSON.parse(JSON.stringify(x));
     f.forEach(it => { const h = q.habitos.lista.find(y => y.ID === it.dados.HabitoID); if (h) h.status = it.acao === 'habitos.tempo' ? 'feito' : (it.dados.Status || ''); });
+    locais.forEach(m => { const h = q.habitos.lista.find(y => y.ID === m.id); if (h) h.status = m.status; });
     q.habitos.feitos = q.habitos.lista.filter(y => y.status === 'feito').length;
     return q;
   }
@@ -1180,8 +1187,15 @@ const ModInicio = (() => {
   function fecharMenu() { const m = $i('inMenu'); if (m) m.classList.add('hide'); else document.removeEventListener('click', fecharMenu); }
   async function carregar(silencioso, soNovo) {
     if (!d) raiz.innerHTML = '<div class="carregando">Montando o seu dia…</div>';
-    try { await lerRapido('inicio.resumo', {}, x => { d = sobreporHabitos(x); desenhar(); }, { soNovo: soNovo }); }
+    try { const t0 = ++tick; await lerRapido('inicio.resumo', {}, (x, doAparelho) => { aplicar(x, doAparelho ? 0 : t0); desenhar(); }, { soNovo: soNovo }); }
     catch (e) { if (d) return aviso(e.message, 'erro'); raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="inTentar">Tentar de novo</button></div>`; $i('inTentar').onclick = () => carregar(); }
+  }
+
+  /** Uma resposta mais antiga do que a que está na tela não volta a tela para trás. */
+  function aplicar(x, t0) {
+    if (d && t0 < dT && x.hoje === d.hoje) { d = sobreporHabitos(d, dT); return; }
+    dT = t0; confirmadas = confirmadas.filter(c => c.t > t0);
+    d = sobreporHabitos(x, t0);
   }
 
   function saudacao() { const h = new Date().getHours(); return h < 5 ? 'Boa noite' : h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite'; }
@@ -1272,11 +1286,19 @@ const ModInicio = (() => {
   function ligar() {
     raiz.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => ir(b.dataset.ir));
     raiz.querySelectorAll('[data-concluir]').forEach(b => b.onclick = () => executar(b, () => apiTela('tarefas.concluir', { ID: b.dataset.concluir, concluida: true }, 'inicio.resumo', {}), 'Tarefa concluída.').then(r => { if (r.tela) { d = r.tela; desenhar(); } else carregar(true, true); }, () => {}));
-    raiz.querySelectorAll('[data-hab]').forEach(b => b.onclick = () => {
-      const h = d.habitos.lista.find(x => x.ID === b.dataset.hab), novo = h.status === b.dataset.st ? '' : b.dataset.st;
-      b.classList.toggle(b.dataset.st === 'feito' ? 'feito' : 'falhou', !!novo);   // resposta visual imediata
-      executar(b, () => Central.gravarOuGuardar('habitos.marcar', { HabitoID: h.ID, Data: d.hoje, Status: novo }, { rotulo: h.Nome, chave: 'hab:' + h.ID + '|' + d.hoje, telaAcao: 'inicio.resumo', telaArgs: {} }))
-        .then(r => { if (r.guardado) { h.status = novo; d.habitos.feitos = d.habitos.lista.filter(x => x.status === 'feito').length; desenhar(); } else if (r.tela) { d = r.tela; desenhar(); } else carregar(true, true); }, () => carregar(true, true));
+    raiz.querySelectorAll('[data-hab]').forEach(b => b.onclick = async () => {
+      // marca na hora e não trava o botão: dá para marcar vários seguidos
+      const h = d.habitos.lista.find(x => x.ID === b.dataset.hab), novo = h.status === b.dataset.st ? '' : b.dataset.st, dia = d.hoje, t0 = ++tick;
+      emVoo.set(h.ID, { id: h.ID, dia, status: novo, t: t0 });
+      d = sobreporHabitos(d, dT); desenhar();
+      const terminou = () => { const m = emVoo.get(h.ID); if (m && m.t === t0) emVoo.delete(h.ID); };
+      try {
+        const r = await Central.gravarOuGuardar('habitos.marcar', { HabitoID: h.ID, Data: dia, Status: novo }, { rotulo: h.Nome, chave: 'hab:' + h.ID + '|' + dia, telaAcao: 'inicio.resumo', telaArgs: {} });
+        terminou();
+        if (!r.guardado) confirmadas.push({ id: h.ID, dia, status: novo, t: ++tick });
+        if (r.tela) aplicar(r.tela, t0); else d = sobreporHabitos(d, dT);
+        if (raiz && raiz.isConnected) desenhar();
+      } catch (e) { terminou(); aviso(e.message, 'erro'); carregar(true, true); }
     });
   }
 
@@ -1459,9 +1481,33 @@ const ModHabitos = (() => {
     });
     return q;
   }
-  const reaplicar = () => { if (st.base) st.p = sobrepor(st.base); };
-  function aplicarPainel(p) {
-    st.base = p; p = sobrepor(p);
+  /* Marcações feitas nesta tela ainda não refletidas nos dados do servidor (v1.4.1).
+     Cada leitura tem um "momento" (tick); respostas que saíram antes de uma marcação
+     não apagam essa marcação: ela é reaplicada por cima até chegar uma leitura mais nova. */
+  let tick = 0;
+  const emVoo = new Map();   // 'id|dia' -> { id, dia, status, t }
+  let confirmadas = [];      // { id, dia, status, t }
+  function marcaLocal(q, m) {
+    const i = q.registros.findIndex(r => r.HabitoID === m.id && r.Data === m.dia), r = i >= 0 ? q.registros[i] : null;
+    if (!m.status) { if (i >= 0) q.registros.splice(i, 1); return; }
+    const mins = m.status === 'nao_feito' ? 0 : (r ? r.Minutos : '');
+    if (r) Object.assign(r, { Status: m.status, Minutos: mins }); else q.registros.push({ HabitoID: m.id, Data: m.dia, Status: m.status, Minutos: mins });
+  }
+  function sobreporLocais(p, t0) {
+    const lista = confirmadas.filter(c => c.t > t0).concat(Array.from(emVoo.values()));
+    if (!lista.length) return p;
+    const q = JSON.parse(JSON.stringify(p));
+    lista.forEach(m => marcaLocal(q, m));
+    return q;
+  }
+  const reaplicar = () => { if (st.base) st.p = sobreporLocais(sobrepor(st.base), st.baseT || 0); };
+  function aplicarPainel(p, t0) {
+    t0 = t0 || 0;
+    // uma leitura mais antiga do que a que já está na tela não substitui a mais nova
+    if (st.base && t0 < (st.baseT || 0) && p.ano === st.base.ano && p.mes === st.base.mes) { reaplicar(); return; }
+    st.base = p; st.baseT = t0;
+    confirmadas = confirmadas.filter(c => c.t > t0);
+    p = sobreporLocais(sobrepor(p), t0);
     st.p = p; st.ano = p.ano; st.mes = p.mes;
     if (!st.dia || st.dia > p.hoje) st.dia = p.hoje;
     if (st.dia.slice(0, 7) !== p.ano + '-' + String(p.mes).padStart(2, '0')) st.dia = p.ano + '-' + String(p.mes).padStart(2, '0') + (p.hoje.slice(0, 7) === p.ano + '-' + String(p.mes).padStart(2, '0') ? p.hoje.slice(7) : '-' + String(datas.ultimoDia(p.ano, p.mes)).padStart(2, '0'));
@@ -1470,7 +1516,8 @@ const ModHabitos = (() => {
   async function carregar(silencioso, soNovo) {
     if (!st.p || !silencioso) raiz.innerHTML = '<div class="carregando">Carregando hábitos…</div>';
     try {
-      await lerRapido('habitos.painel', argsPainel(), p => { aplicarPainel(p); desenhar(); }, { soNovo: soNovo });
+      const t0 = ++tick;
+      await lerRapido('habitos.painel', argsPainel(), (p, doAparelho) => { aplicarPainel(p, doAparelho ? 0 : t0); desenhar(); }, { soNovo: soNovo });
     } catch (e) {
       if (st.p) { aviso(e.message, 'erro'); desenhar(); return; }
       raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="habTentar">Tentar de novo</button></div>`;
@@ -1752,24 +1799,29 @@ const ModHabitos = (() => {
     else if (atual) atual.Status = novo;
     else st.p.registros.push({ HabitoID: id, Data: st.dia, Status: novo, Minutos: '' });
     desenhar();
+    const dia = st.dia, chave = id + '|' + dia, t0 = ++tick;
+    emVoo.set(chave, { id, dia, status: novo, t: t0 });
+    const terminou = () => { const m = emVoo.get(chave); if (m && m.t === t0) emVoo.delete(chave); };
     try {
       const h = st.p.habitos.find(x => x.ID === id) || {};
       const r = await Central.gravarOuGuardar('habitos.marcar', { HabitoID: id, Data: st.dia, Status: novo, Minutos: novo === 'feito' && mins && mins.value !== '' ? mins.value : undefined },
         { rotulo: h.Nome || 'Hábito', chave: 'hab:' + id + '|' + st.dia, telaAcao: 'habitos.painel', telaArgs: argsPainel() });
-      if (r.guardado) { reaplicar(); desenhar(); }
-      else if (r.tela) { const dia = st.dia; aplicarPainel(r.tela); st.dia = dia; desenhar(); } else carregar(true, true);
-    } catch (e) { aviso(e.message, 'erro'); carregar(true, true); }
+      terminou();
+      if (!r.guardado) confirmadas.push({ id, dia, status: novo, t: ++tick });
+      if (r.guardado || !r.tela) { reaplicar(); desenhar(); }
+      else { const d0 = st.dia; aplicarPainel(r.tela, t0); st.dia = d0; desenhar(); }
+    } catch (e) { terminou(); aviso(e.message, 'erro'); carregar(true, true); }
   }
 
   async function salvarTempo(id, botao) {
     const input = document.querySelector(`[data-min="${CSS.escape(id)}"]`);
     if (!input || input.value === '') return aviso('Informe os minutos.', 'erro');
     try {
-      const h = st.p.habitos.find(x => x.ID === id) || {};
+      const h = st.p.habitos.find(x => x.ID === id) || {}, t0 = ++tick;
       const r = await executar(botao, () => Central.gravarOuGuardar('habitos.tempo', { HabitoID: id, Data: st.dia, Minutos: input.value }, { rotulo: (h.Nome || 'Hábito') + ' (tempo)', telaAcao: 'habitos.painel', telaArgs: argsPainel() }));
       if (r.guardado) { reaplicar(); desenhar(); return; }
       aviso('Tempo salvo.', 'ok');
-      if (r.tela) { const dia = st.dia; aplicarPainel(r.tela); st.dia = dia; desenhar(); } else carregar(true, true);
+      if (r.tela) { const dia = st.dia; aplicarPainel(r.tela, t0); st.dia = dia; desenhar(); } else carregar(true, true);
     } catch (e) {}
   }
 
