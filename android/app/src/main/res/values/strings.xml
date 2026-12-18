@@ -3,4 +3,8 @@
     <string name="app_name">Central</string>
     <string name="launch_url">https://wallacevandaik-art.github.io/central/</string>
     <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://wallacevandaik-art.github.io\"}}]</string>
+    <string name="at_habitos">Hábitos</string>
+    <string name="at_lancamento">Lançamento</string>
+    <string name="at_pix">Pix</string>
+    <string name="at_agenda">Agenda</string>
 </resources>
