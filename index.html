@@ -673,6 +673,30 @@
     .topo-acoes .btn{padding:8px 10px;font-size:13px}
   }
   .vazio-acao{display:flex;flex-direction:column;align-items:center;gap:10px}
+  /* ===== v1.4.0: cara de app ===== */
+  html{-webkit-tap-highlight-color:transparent}
+  button,.btn,.chip,.menu-item{-webkit-user-select:none;user-select:none;touch-action:manipulation}
+  .btn:active,.marca:active,.menu-item:active,.chip:active{transform:scale(.96)}
+  .btn,.marca,.menu-item,.chip{transition:transform .08s ease}
+  .tela-entra{animation:tela-entra .22s ease-out}
+  @keyframes tela-entra{from{opacity:0;transform:translateY(8px)}}
+  /* "carregando" com contornos cinza (esqueleto) no lugar do texto */
+  .carregando{position:relative;display:block;min-height:300px;padding:0;font-size:0;color:transparent;overflow:hidden;
+    background:linear-gradient(var(--surface),var(--surface)) 0 0/100% 110px no-repeat,
+               linear-gradient(var(--surface),var(--surface)) 0 124px/100% 76px no-repeat,
+               linear-gradient(var(--surface),var(--surface)) 0 214px/100% 76px no-repeat;border-radius:16px}
+  .carregando:before{content:'';position:absolute;inset:0;width:auto;height:auto;border:0;border-radius:0;
+    background:linear-gradient(90deg,transparent 20%,rgba(255,255,255,.06) 50%,transparent 80%);background-size:200% 100%;animation:esqueleto 1.3s linear infinite}
+  [data-tema="claro"] .carregando:before{background:linear-gradient(90deg,transparent 20%,rgba(0,0,0,.05) 50%,transparent 80%);background-size:200% 100%}
+  @keyframes esqueleto{from{background-position:150% 0}to{background-position:-50% 0}}
+  /* formulários que sobem de baixo, no celular */
+  @media(max-width:860px){
+    .camada{place-items:end center;padding:0}
+    .modal{width:100%;max-height:92vh;border-radius:20px 20px 0 0;border-bottom:0;padding:16px 18px calc(22px + env(safe-area-inset-bottom));animation:gaveta .26s cubic-bezier(.2,.8,.2,1)}
+    .modal:before{content:'';display:block;width:40px;height:4px;border-radius:4px;background:var(--line-strong);margin:0 auto 14px}
+  }
+  @keyframes gaveta{from{transform:translateY(100%)}}
+  @media(prefers-reduced-motion:reduce){.tela-entra,.modal,.carregando:before{animation:none}}
 </style>
 
 </head>
@@ -784,8 +808,13 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.3.3';
+  const VERSAO_TELA = '1.4.0';
   const NOVIDADES = [
+    'Atalhos no ícone: segure o ícone do app para ir direto a Hábitos, Novo lançamento, Pix ou Agenda.',
+    'Número no ícone com quantas coisas pedem você hoje (atualiza quando a Visão geral abre).',
+    'Vibração leve ao marcar hábitos e tarefas, e botões com resposta ao toque.',
+    'No celular, os formulários sobem de baixo, como nos apps.',
+    'Transição suave entre telas e carregamento com contornos cinza.',
     'Nomes longos (compromissos, tarefas, lançamentos) aparecem completos, quebrando para a linha de baixo, sem a tela passar da largura do celular.',
     'Corrigido: no celular, nomes longos (compromissos, tarefas) faziam a tela ficar mais larga que o aparelho.',
     'A versão mostrada no menu agora é a do app, com a do servidor ao lado quando forem diferentes.',
@@ -1036,6 +1065,7 @@ const Central = (() => {
     try { sessionStorage.setItem('central_modulo', m.id); } catch (e) {}
     window.scrollTo({ top: 0 });
     const tela = $('tela');
+    tela.classList.remove('tela-entra'); void tela.offsetWidth; tela.classList.add('tela-entra');
     if (m.render) { tela.innerHTML = '<div class="carregando">Carregando…</div>'; m.render(tela); }
     else tela.innerHTML = telaEmConstrucao(m);
   }
@@ -1052,7 +1082,15 @@ const Central = (() => {
     montarMenus();
     let inicial = 'inicio';
     try { inicial = sessionStorage.getItem('central_modulo') || 'inicio'; } catch (e) {}
+    // atalhos do ícone (v1.4.0): ?ir=modulo&acao=idDoBotao
+    let acaoAtalho = '';
+    try {
+      const q = new URLSearchParams(location.search), alvo = q.get('ir');
+      if (alvo && MODULOS.some(x => x.id === alvo)) { inicial = alvo; acaoAtalho = String(q.get('acao') || '').replace(/[^A-Za-z]/g, ''); }
+      if (alvo) history.replaceState(null, '', location.pathname);
+    } catch (e) {}
     ir(inicial);
+    if (acaoAtalho) { let n = 0; const t = setInterval(() => { const b = document.getElementById(acaoAtalho); if (b && !document.querySelector('#tela > .carregando')) { clearInterval(t); b.click(); } else if (++n > 40) clearInterval(t); }, 250); }
     try {
       estado.app = await api('sistema.inicio');
       $('brandVersao').textContent = 'versão ' + VERSAO_TELA + (estado.app.app.VERSAO !== VERSAO_TELA ? ' · servidor ' + estado.app.app.VERSAO : '');
@@ -1158,6 +1196,8 @@ const ModInicio = (() => {
     const pede = d.alertas.slice(0, 8).map(a => `<button class="in-pede ${a.nivel}" data-ir="${a.ir}"><span class="in-pede-ic">${ic(icNivel(a.nivel))}</span><span class="txt">${esc(a.texto)}</span>${ic('dir', 'seta')}</button>`).join('')
       + (faltam > 0 ? `<button class="in-pede info" data-ir="habitos"><span class="in-pede-ic">${ic('habitos')}</span><span class="txt">${pl(faltam, 'hábito para marcar', 'hábitos para marcar')}</span>${ic('dir', 'seta')}</button>` : '');
     const nPede = d.alertas.length + (faltam > 0 ? 1 : 0);
+    // número no ícone do app (v1.4.0): quantas coisas pedem você hoje
+    try { if ('setAppBadge' in navigator) (nPede ? navigator.setAppBadge(nPede) : navigator.clearAppBadge()).catch(() => {}); } catch (e) {}
     raiz.innerHTML = `
       <div class="in-ola"><div class="eyebrow">${esc(datas.extenso(d.hoje))}</div><h2>${saudacao()}!</h2><div class="in-frase">${resumoFrase()}</div></div>
 
@@ -4215,6 +4255,11 @@ const ModConfig = (() => {
 </script>
 
 <script>
+/* Vibração leve ao marcar hábito, tarefa ou etapa (v1.4.0). */
+document.addEventListener('click', ev => {
+  const b = ev.target.closest && ev.target.closest('.marca, [data-hab], [data-etapa-ok]');
+  if (b && navigator.vibrate) try { navigator.vibrate(b.classList.contains('feito') ? 8 : 18); } catch (e) {}
+}, true);
 /* Botões dos estados vazios (v1.3.0): acionam o botão principal da tela, ou abrem outro módulo. */
 document.addEventListener('click', ev => {
   const b = ev.target.closest && ev.target.closest('[data-clicar]');
