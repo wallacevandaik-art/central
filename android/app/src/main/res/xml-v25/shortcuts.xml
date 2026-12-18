@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut android:shortcutId="habitos" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/at_habitos">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.wallacevandaikart.central"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:data="https://wallacevandaik-art.github.io/central/?ir=habitos" />
+    </shortcut>
+    <shortcut android:shortcutId="lancamento" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/at_lancamento">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.wallacevandaikart.central"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:data="https://wallacevandaik-art.github.io/central/?ir=financas&amp;acao=fnNovo" />
+    </shortcut>
+    <shortcut android:shortcutId="pix" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/at_pix">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.wallacevandaikart.central"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:data="https://wallacevandaik-art.github.io/central/?ir=financas&amp;acao=fnPix" />
+    </shortcut>
+    <shortcut android:shortcutId="agenda" android:enabled="true" android:icon="@mipmap/ic_launcher" android:shortcutShortLabel="@string/at_agenda">
+        <intent android:action="android.intent.action.VIEW" android:targetPackage="io.github.wallacevandaikart.central"
+            android:targetClass="com.google.androidbrowserhelper.trusted.LauncherActivity"
+            android:data="https://wallacevandaik-art.github.io/central/?ir=agenda" />
+    </shortcut>
+</shortcuts>

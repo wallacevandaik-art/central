@@ -1,0 +1,30 @@
+# Gera o app Android (sem assinatura) e publica como Release.
+# A assinatura é feita fora daqui, com a chave que fica só com o dono.
+name: App Android
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['android/**', '.github/workflows/app-android.yml']
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/app-android.yml']
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.7' }
+      - name: Gerar APK
+        working-directory: android
+        run: gradle :app:assembleRelease --no-daemon
+      - name: Publicar
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          tag="apk-${{ github.run_number }}"
+          gh release create "$tag" android/app/build/outputs/apk/release/app-release-unsigned.apk \
+            --title "App Android (sem assinatura) ${{ github.run_number }}" --notes "Arquivo sem assinatura. Use o .apk assinado que o Claude entregou." --prerelease
