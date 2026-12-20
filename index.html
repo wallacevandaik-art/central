@@ -808,8 +808,9 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.4.1';
+  const VERSAO_TELA = '1.4.2';
   const NOVIDADES = [
+    'Finanças: salvar, pagar e excluir ficou mais rápido, com uma ida ao servidor em vez de duas.',
     'Hábitos: a marcação não some mais e volta quando você marca vários seguidos; na Visão geral a marcação é instantânea.',
     'Atalhos no ícone: segure o ícone do app para ir direto a Hábitos, Novo lançamento, Pix ou Agenda.',
     'Número no ícone com quantas coisas pedem você hoje (atualiza quando a Visão geral abre).',
@@ -3195,7 +3196,7 @@ const ModProjetos = (() => {
  * Botão "+ Novo": Receita · Despesa · Despesa de cartão · Transferência
  *******************************************************/
 const ModFinancas = (() => {
-  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, num, acoesTopo, barras, lerRapido } = Central;
+  const { api, apiTela, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, num, acoesTopo, barras, lerRapido } = Central;
   const ABAS = [['resumo', 'Resumo'], ['lancamentos', 'Lançamentos'], ['ano', 'Ano'], ['reserva', 'Reserva'], ['cartoes', 'Cartões'], ['contas', 'Contas'], ['fixas', 'Fixas'], ['planejamento', 'Planejamento'], ['categorias', 'Categorias']];
   const MESES_C = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
   const TIPO_CONTA = { corrente: 'Conta corrente', poupanca: 'Poupança', carteira: 'Carteira', investimento: 'Investimento', outro: 'Outro' };
@@ -3240,10 +3241,29 @@ const ModFinancas = (() => {
   function fecharMenu() { const m = $f('fnMenu'); if (m) m.classList.add('hide'); else document.removeEventListener('click', fecharMenu); }
   async function carregar(silencioso, soNovo) {
     if (!st.d) raiz.innerHTML = '<div class="carregando">Carregando finanças…</div>';
-    try { await lerRapido('fin.dados', { mes: st.mes }, d => { if (d.mes === st.mes) { st.d = d; desenhar(); } }, { soNovo: soNovo }); }
+    const leitura = leituraValida;
+    try { await lerRapido('fin.dados', { mes: st.mes }, d => { if (d.mes === st.mes && leitura === leituraValida) { st.d = d; desenhar(); } }, { soNovo: soNovo }); }
     catch (e) { if (st.d && !document.querySelector('#tela > .carregando')) return aviso(e.message, 'erro'); console.error(e); raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="fnTentar">Tentar de novo</button></div>`; $f('fnTentar').onclick = () => carregar(); }
   }
-  const recarregar = () => carregar(true, true);
+  /* Grava e já recebe a tela do mês atualizada na mesma ida ao servidor (antes eram duas).
+     Se duas gravações se cruzarem, ou a tela não vier, recarregar() busca do servidor como antes. */
+  let gravando = 0, cruzou = false, telaGravada = null, leituraValida = 0;
+  async function gravar(acao, dados) {
+    if (gravando) cruzou = true;
+    gravando++;
+    try {
+      const r = await apiTela(acao, dados, 'fin.dados', { mes: st.mes });
+      telaGravada = cruzou ? null : r.tela;
+      return r.dados;
+    } finally { if (!--gravando) cruzou = false; }
+  }
+  function recarregar() {
+    const t = telaGravada;
+    telaGravada = null;
+    if (!t || t.mes !== st.mes) return carregar(true, true);
+    leituraValida++;   // leitura pedida antes desta gravação não volta a tela para trás
+    st.d = t; desenhar();
+  }
   function novo(modo) {
     const d = st.d;
     if ((modo === 'receita' || modo === 'despesa') && !d.contas.some(c => c.Ativa)) return precisa('conta', 'Cadastre primeiro uma conta (ex.: o banco onde você recebe).');
@@ -3503,7 +3523,7 @@ const ModFinancas = (() => {
     raiz.querySelectorAll('[data-lim]').forEach(inp => inp.onchange = () => {
       const v = inp.value.trim() ? lerValor(inp.value) : 0;
       if (v === null || v < 0) return aviso('Valor inválido.', 'erro');
-      executar(null, () => api('fin.orcamentoSalvar', { CategoriaID: inp.dataset.lim, Limite: v }), v ? 'Limite salvo.' : 'Limite removido.').then(recarregar, () => {});
+      executar(null, () => gravar('fin.orcamentoSalvar', { CategoriaID: inp.dataset.lim, Limite: v }), v ? 'Limite salvo.' : 'Limite removido.').then(recarregar, () => {});
     });
     raiz.querySelectorAll('[data-cattipo]').forEach(b => b.onclick = () => { st.catTipo = b.dataset.cattipo; desenhar(); });
     raiz.querySelectorAll('[data-novacat]').forEach(b => b.onclick = () => formCategoria(null, b.dataset.novacat));
@@ -3518,7 +3538,7 @@ const ModFinancas = (() => {
     if (!l) return;
     b.classList.toggle('on');   // resposta imediata
     const dados = l.virtual ? { FixaID: l.FixaID, Competencia: l.Competencia, pago: true } : { ID: l.ID, pago: !l.Pago };
-    executar(null, () => api('fin.efetivar', dados), l.Pago ? 'Voltou para pendente.' : (l.Tipo === 'receita' ? 'Recebido.' : 'Pago.')).then(recarregar, () => b.classList.toggle('on'));
+    executar(null, () => gravar('fin.efetivar', dados), l.Pago ? 'Voltou para pendente.' : (l.Tipo === 'receita' ? 'Recebido.' : 'Pago.')).then(recarregar, () => b.classList.toggle('on'));
   }
   function abrirLanc(id) {
     const l = acharLanc(id);
@@ -3601,16 +3621,16 @@ const ModFinancas = (() => {
         if (modo === 'cartao') { dados.Parcelas = +val('lfParc') || 1; if ($f('lfAssin').checked) { dados.Repetir = 'fixa'; if (!dados.Descricao) return aviso('Dê um nome à assinatura (ex.: Netflix).', 'erro'); } }
         if (ehConta) { dados.Repetir = val('lfRep'); dados.Parcelas = +val('lfParcConta') || 2; if (dados.Repetir === 'fixa' && !dados.Descricao) return aviso('Dê um nome ao lançamento fixo (ex.: Aluguel).', 'erro'); }
       } else { Object.assign(dados, { ID: l.ID, _versao: l.AtualizadoEm }); if ($f('lfAplicar')) dados.Aplicar = val('lfAplicar'); }
-      executar(e.target, () => api('fin.lancar', dados), novoL ? 'Lançado.' : 'Lançamento salvo.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(e.target, () => gravar('fin.lancar', dados), novoL ? 'Lançado.' : 'Lançamento salvo.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
   }
 
   function excluirLanc(l) {
-    if (!l.GrupoID) return confirmar('Excluir lançamento', `Excluir "${l.Descricao || nomeCat(l.CategoriaID) || 'lançamento'}" de ${R$(l.Valor)}?`, 'Excluir').then(ok => { if (ok) executar(null, () => api('fin.excluir', { ID: l.ID }), 'Excluído.').then(() => { fecharModal(); recarregar(); }, () => {}); });
+    if (!l.GrupoID) return confirmar('Excluir lançamento', `Excluir "${l.Descricao || nomeCat(l.CategoriaID) || 'lançamento'}" de ${R$(l.Valor)}?`, 'Excluir').then(ok => { if (ok) executar(null, () => gravar('fin.excluir', { ID: l.ID }), 'Excluído.').then(() => { fecharModal(); recarregar(); }, () => {}); });
     abrirModal(`<h3>Excluir parcela</h3><p class="tiny" style="margin-top:0">"${esc(l.Descricao || 'Compra')}" é a parcela ${l.Parcela} de ${l.Parcelas}.</p>
       <div class="modal-acoes"><button class="btn sec" id="exCanc">Cancelar</button><button class="btn perigo" id="exUma">Só esta parcela</button><button class="btn perigo" id="exTodas">Todas as parcelas</button></div>`);
     $f('exCanc').onclick = fecharModal;
-    const ex = (grupo, b) => executar(b, () => api('fin.excluir', { ID: l.ID, grupo }), 'Excluído.').then(() => { fecharModal(); recarregar(); }, () => {});
+    const ex = (grupo, b) => executar(b, () => gravar('fin.excluir', { ID: l.ID, grupo }), 'Excluído.').then(() => { fecharModal(); recarregar(); }, () => {});
     $f('exUma').onclick = e => ex(false, e.target); $f('exTodas').onclick = e => ex(true, e.target);
   }
 
@@ -3623,11 +3643,11 @@ const ModFinancas = (() => {
       <div class="modal-acoes" style="flex-wrap:wrap"><button class="btn fantasma peq" id="fmFixa" style="margin-right:auto">Editar a fixa</button><button class="btn sec" id="fmPular">Pular este mês</button>
         <button class="btn" id="fmOk">${cartao ? 'Confirmar valor' : rec ? 'Confirmar recebimento' : 'Confirmar pagamento'}</button></div>`);
     $f('fmFixa').onclick = () => formFixa(st.d.fixas.find(f => f.ID === l.FixaID));
-    $f('fmPular').onclick = e => executar(e.target, () => api('fin.fixaPular', { FixaID: l.FixaID, Competencia: l.Competencia }), 'Mês pulado.').then(() => { fecharModal(); recarregar(); }, () => {});
+    $f('fmPular').onclick = e => executar(e.target, () => gravar('fin.fixaPular', { FixaID: l.FixaID, Competencia: l.Competencia }), 'Mês pulado.').then(() => { fecharModal(); recarregar(); }, () => {});
     $f('fmOk').onclick = e => {
       const v = lerValor(val('fmValor'));
       if (!v || v <= 0) return aviso('Informe o valor.', 'erro');
-      executar(e.target, () => api('fin.efetivar', { FixaID: l.FixaID, Competencia: l.Competencia, Valor: v, Data: val('fmData'), pago: true }), rec ? 'Recebido.' : 'Pago.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(e.target, () => gravar('fin.efetivar', { FixaID: l.FixaID, Competencia: l.Competencia, Valor: v, Data: val('fmData'), pago: true }), rec ? 'Recebido.' : 'Pago.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
   }
 
@@ -3651,14 +3671,14 @@ const ModFinancas = (() => {
     $f('ffCanc').onclick = fecharModal;
     $f('ffEnc').onclick = async e => {
       if (!await confirmar('Encerrar lançamento fixo', `"${f.Descricao}" deixa de aparecer a partir de ${mesNome(hojeMes).toLowerCase()}. O que já foi lançado continua no histórico.`, 'Encerrar')) return;
-      executar(null, () => api('fin.fixaEncerrar', { ID: f.ID, aPartirDe: hojeMes }), 'Encerrado.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(null, () => gravar('fin.fixaEncerrar', { ID: f.ID, aPartirDe: hojeMes }), 'Encerrado.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
     $f('ffSalvar').onclick = e => {
       const v = lerValor(val('ffValor'));
       if (!v || v <= 0) return aviso('Informe o valor.', 'erro');
       const dados = { ID: f.ID, _versao: f.AtualizadoEm, Descricao: val('ffDesc'), Valor: v, Dia: +val('ffDia'), Fim: val('ffFim'), CategoriaID: val('ffCat') };
       if ($f('ffConta')) dados.ContaID = val('ffConta');
-      executar(e.target, () => api('fin.fixaSalvar', dados), 'Fixa salva.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(e.target, () => gravar('fin.fixaSalvar', dados), 'Fixa salva.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
   }
 
@@ -3674,7 +3694,7 @@ const ModFinancas = (() => {
     $f('pfOk').onclick = e => {
       const v = lerValor(val('pfValor'));
       if (!v || v <= 0) return aviso('Informe o valor pago.', 'erro');
-      executar(e.target, () => api('fin.pagarFatura', { CartaoID: c.ID, Fatura: f.fatura, Valor: v, Data: val('pfData'), ContaID: val('pfConta') }), 'Fatura paga.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(e.target, () => gravar('fin.pagarFatura', { CartaoID: c.ID, Fatura: f.fatura, Valor: v, Data: val('pfData'), ContaID: val('pfConta') }), 'Fatura paga.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
   }
   function formPagamento(l) {
@@ -3699,7 +3719,7 @@ const ModFinancas = (() => {
     $f('fcCanc').onclick = fecharModal;
     if ($f('fcExc')) $f('fcExc').onclick = async () => {
       if (!await confirmar('Excluir conta', `Excluir a conta "${c.Nome}"? Só é possível se ela não tiver lançamentos.`, 'Excluir')) return;
-      executar(null, () => api('fin.contaExcluir', { ID: c.ID }), 'Conta excluída.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(null, () => gravar('fin.contaExcluir', { ID: c.ID }), 'Conta excluída.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
     $f('fcSalvar').onclick = e => {
       const saldo = val('fcSaldo') ? lerValor(val('fcSaldo')) : 0;
@@ -3707,7 +3727,7 @@ const ModFinancas = (() => {
       if (saldo === null) return aviso('Saldo inválido.', 'erro');
       const dados = { Nome: val('fcNome'), Tipo: val('fcTipo'), SaldoInicial: saldo, Cor: val('fcCor'), IncluirNoTotal: $f('fcTotal').checked };
       if (c) Object.assign(dados, { ID: c.ID, _versao: c.AtualizadoEm, Ativa: $f('fcAtiva').checked });
-      executar(e.target, () => api('fin.contaSalvar', dados), 'Conta salva.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(e.target, () => gravar('fin.contaSalvar', dados), 'Conta salva.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
   }
   function formCartao(c) {
@@ -3724,7 +3744,7 @@ const ModFinancas = (() => {
     $f('ccCanc').onclick = fecharModal;
     if ($f('ccExc')) $f('ccExc').onclick = async () => {
       if (!await confirmar('Excluir cartão', `Excluir o cartão "${c.Nome}"? Só é possível se ele não tiver compras.`, 'Excluir')) return;
-      executar(null, () => api('fin.cartaoExcluir', { ID: c.ID }), 'Cartão excluído.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(null, () => gravar('fin.cartaoExcluir', { ID: c.ID }), 'Cartão excluído.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
     $f('ccSalvar').onclick = e => {
       const lim = val('ccLim') ? lerValor(val('ccLim')) : '';
@@ -3732,7 +3752,7 @@ const ModFinancas = (() => {
       if (!val('ccFech') || !val('ccVenc')) return aviso('Informe o dia do fechamento e do vencimento (estão no app do banco).', 'erro');
       const dados = { Nome: val('ccNome'), Limite: lim, Fechamento: +val('ccFech'), Vencimento: +val('ccVenc'), Cor: val('ccCor'), ContaID: val('ccConta') };
       if (c) Object.assign(dados, { ID: c.ID, _versao: c.AtualizadoEm, Ativo: $f('ccAtivo').checked });
-      executar(e.target, () => api('fin.cartaoSalvar', dados), 'Cartão salvo.').then(r => { fecharModal(); if (r && r.ID) st.cartao = r.ID; recarregar(); }, () => {});
+      executar(e.target, () => gravar('fin.cartaoSalvar', dados), 'Cartão salvo.').then(r => { fecharModal(); if (r && r.ID) st.cartao = r.ID; recarregar(); }, () => {});
     };
   }
 
@@ -3751,14 +3771,14 @@ const ModFinancas = (() => {
     $f('kcCanc').onclick = fecharModal;
     if ($f('kcExc')) $f('kcExc').onclick = async () => {
       if (!await confirmar('Excluir categoria', `Excluir "${c.Nome}"? Se ela já foi usada em lançamentos, desative em vez de excluir.`, 'Excluir')) return;
-      executar(null, () => api('fin.categoriaExcluir', { ID: c.ID }), 'Categoria excluída.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(null, () => gravar('fin.categoriaExcluir', { ID: c.ID }), 'Categoria excluída.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
     $f('kcSalvar').onclick = e => {
       if (!val('kcNome')) return aviso('Informe o nome.', 'erro');
       const dados = { Nome: val('kcNome'), Cor: val('kcCor'), Tipo: tipo, PaiID: $f('kcPai') ? val('kcPai') : (c ? c.PaiID : '') };
       if (c) Object.assign(dados, { ID: c.ID, _versao: c.AtualizadoEm, Ativo: $f('kcAtivo').checked });
       else dados.Ativo = true;
-      executar(e.target, () => api('fin.categoriaSalvar', dados), 'Categoria salva.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(e.target, () => gravar('fin.categoriaSalvar', dados), 'Categoria salva.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
   }
 
@@ -3846,7 +3866,7 @@ const ModFinancas = (() => {
       if (fixaMarcada()) Object.assign(dados, { FixaID: l.fixa.FixaID, Competencia: l.fixa.Competencia });
       else Object.assign(dados, { Descricao: val('pcDesc'), CategoriaID: val('pcCat') });
       lembrarConta(dados.ContaID);
-      executar(e.target, () => api('fin.pixRegistrar', dados), 'Despesa registrada.').then(() => { recarregar(); telaPagar(l.codigo, v, l.nome); }, () => {});
+      executar(e.target, () => gravar('fin.pixRegistrar', dados), 'Despesa registrada.').then(() => { recarregar(); telaPagar(l.codigo, v, l.nome); }, () => {});
     };
   }
   /** Depois de registrar: copiar o código para pagar no app do banco ("Pix copia e cola"). */
@@ -3994,14 +4014,14 @@ const ModFinancas = (() => {
       if ($f('rsCanc')) $f('rsCanc').onclick = () => desenhar();
       $f('rsSalvar').onclick = e => {
         const contas = Array.from(document.querySelectorAll('#rsContas input:checked')).map(x => x.value);
-        executar(e.target, () => api('fin.reservaSalvar', { contas, modo: val('rsModo'), meses: val('rsMeses'), valor: lerValor(val('rsValor')) }), 'Reserva salva.').then(recarregar, () => {});
+        executar(e.target, () => gravar('fin.reservaSalvar', { contas, modo: val('rsModo'), meses: val('rsMeses'), valor: lerValor(val('rsValor')) }), 'Reserva salva.').then(recarregar, () => {});
       };
     }
     // integrações
-    if ($f('igAgenda')) $f('igAgenda').onchange = e => executar(null, () => api('fin.agendaSalvar', { ligado: e.target.checked }), e.target.checked ? 'Vencimentos vão aparecer na Agenda.' : 'Lembretes de vencimento removidos da Agenda.').then(recarregar, () => {});
+    if ($f('igAgenda')) $f('igAgenda').onchange = e => executar(null, () => gravar('fin.agendaSalvar', { ligado: e.target.checked }), e.target.checked ? 'Vencimentos vão aparecer na Agenda.' : 'Lembretes de vencimento removidos da Agenda.').then(recarregar, () => {});
     if ($f('igTrade')) {
-      $f('igTrade').onchange = e => { $f('igTradeCampos').classList.toggle('hide', !e.target.checked); if (!e.target.checked) executar(null, () => api('fin.tradingSalvar', { ativo: false }), 'Trading desligado das Finanças.').then(recarregar, () => {}); };
-      $f('igSalvarTrade').onclick = e => executar(e.target, () => api('fin.tradingSalvar', { ativo: true, ContaID: val('igConta'), cotacaoUSD: val('igCot') ? lerValor(val('igCot')) : '' }), 'Resultado do Trading ligado às Finanças.').then(recarregar, () => {});
+      $f('igTrade').onchange = e => { $f('igTradeCampos').classList.toggle('hide', !e.target.checked); if (!e.target.checked) executar(null, () => gravar('fin.tradingSalvar', { ativo: false }), 'Trading desligado das Finanças.').then(recarregar, () => {}); };
+      $f('igSalvarTrade').onclick = e => executar(e.target, () => gravar('fin.tradingSalvar', { ativo: true, ContaID: val('igConta'), cotacaoUSD: val('igCot') ? lerValor(val('igCot')) : '' }), 'Resultado do Trading ligado às Finanças.').then(recarregar, () => {});
     }
   }
 
