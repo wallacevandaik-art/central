@@ -808,8 +808,10 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.4.2';
+  const VERSAO_TELA = '1.4.3';
   const NOVIDADES = [
+    'Salvar e excluir ficou mais rápido também em Agenda, Tarefas, Metas, Projetos, Hábitos, Trading, Revisão e Configurações.',
+    'Correções: a tela não troca mais de conteúdo ao mudar de módulo rápido, porcentagem sem valor aparece como um traço, e hábito excluído que nunca foi marcado saiu da Revisão e dos Relatórios.',
     'Finanças: salvar, pagar e excluir ficou mais rápido, com uma ida ao servidor em vez de duas.',
     'Hábitos: a marcação não some mais e volta quando você marca vários seguidos; na Visão geral a marcação é instantânea.',
     'Atalhos no ícone: segure o ícone do app para ir direto a Hábitos, Novo lançamento, Pix ou Agenda.',
@@ -885,7 +887,51 @@ const Central = (() => {
         }, e => { clearTimeout(t); falha(erroFalha(e)); });
     });
   }
-
+  /**
+   * Para as telas dos módulos: grava e já recebe a tela atualizada na mesma ida ao servidor.
+   *  - gravar(acao, dados) devolve os dados da ação; recarregar(), chamado logo depois, mostra a tela que veio junto.
+   *  - Se a tela não veio ou se o período mudou, recarregar() busca do servidor. Se gravações se cruzaram, confere por trás.
+   *  - momento() muda a cada tela mostrada: uma leitura pedida antes disso não deve voltar a tela para trás.
+   */
+  function gravadorTela(telaAcao, telaArgs, mostrar, buscar) {
+    let gravando = 0, cruzou = false, adiada = false, recebida = null, vez = 0, modulo = null;
+    async function gravar(acao, dados) {
+      if (gravando) cruzou = true;
+      gravando++; recebida = null; modulo = estado.atual;
+      const args = telaArgs();
+      let certo = false;
+      try {
+        const r = await apiTela(acao, dados, telaAcao, args);
+        if (r.tela) recebida = { tela: r.tela, args: JSON.stringify(args), cruzou };
+        certo = true;
+        return r.dados;
+      } finally {
+        if (!--gravando) { cruzou = false; if (!certo && adiada) { adiada = false; recarregar(); } }
+      }
+    }
+    function recarregar() {
+      if (gravando) { adiada = true; return; }        // outra gravação em andamento: a última atualiza a tela
+      adiada = false;
+      const r = recebida;
+      recebida = null;
+      if (modulo && estado.atual !== modulo) return;  // a pessoa já foi para outra tela
+      if (!r || r.args !== JSON.stringify(telaArgs())) return buscar();
+      vez++;
+      mostrar(r.tela);
+      if (r.cruzou) conferir(r.tela, vez);
+    }
+    /** Gravações cruzadas: a última tela pode não ter todas. Confere por trás e só redesenha se algo mudou. */
+    function conferir(mostrada, v) {
+      const args = telaArgs(), txt = JSON.stringify(args);
+      api(telaAcao, Object.assign({}, args, { _fresco: true })).then(nova => {
+        if (v !== vez || gravando) return;            // já houve outra gravação depois: vale a tela dela
+        guardar(telaAcao, args, nova);
+        if (estado.atual !== modulo || txt !== JSON.stringify(telaArgs()) || JSON.stringify(nova) === JSON.stringify(mostrada)) return;
+        if (!digitando()) { vez++; mostrar(nova); }
+      }, () => {});
+    }
+    return { gravar, recarregar, momento: () => vez };
+  }
 
   /* ---------- gravações guardadas no aparelho (sem internet) ----------
      Com o app já aberto, se a internet cair, a gravação fica numa fila no aparelho e vai
@@ -974,6 +1020,7 @@ const Central = (() => {
    */
   async function lerRapido(acao, args, aoReceber, opc) {
     opc = opc || {};
+    const modulo = estado.atual, saiu = () => estado.atual !== modulo;   // resposta atrasada não desenha por cima de outro módulo
     let guardado = opc.soNovo ? null : lerGuardado(acao, args);
     // Dados guardados de uma versão antiga podem não servir mais: descarta e busca do servidor.
     if (guardado) { try { aoReceber(guardado, true); } catch (e) { console.warn('Dado guardado descartado:', e); esquecerGuardado(acao, args); guardado = null; } }
@@ -981,9 +1028,10 @@ const Central = (() => {
     try {
       const novo = await api(acao, Object.assign({}, args || {}, opc.soNovo ? { _fresco: true } : {}));
       guardar(acao, args, novo);
-      if (!guardado || JSON.stringify(guardado) !== JSON.stringify(novo)) { if (!guardado || !digitando()) aoReceber(novo, false); }
+      if (!saiu() && (!guardado || JSON.stringify(guardado) !== JSON.stringify(novo))) { if (!guardado || !digitando()) aoReceber(novo, false); }
       return novo;
     } catch (e) {
+      if (saiu()) return guardado;
       if (guardado) { aviso('Sem conexão com o servidor: mostrando os últimos dados carregados.', 'erro'); return guardado; }
       throw e;
     } finally { barraTopo(-1); }
@@ -1110,21 +1158,21 @@ const Central = (() => {
         <button class="btn fantasma" data-etapa-del="${e.ID}" title="Remover etapa" aria-label="Remover etapa">${ic('x')}</button></div>`).join('') || '<div class="tiny" style="padding:6px 0">Nenhuma etapa ainda.</div>'}</div>
       <div style="display:flex;gap:6px;margin-top:8px"><input data-etapa-nova placeholder="Nova etapa…" maxlength="200"><input data-etapa-prazo type="date" style="width:150px" title="Prazo (opcional)"><button class="btn sec peq" data-etapa-add>Adicionar</button></div>`;
   }
-  function ligarEtapas(raiz, paiTipo, paiID, depois) {
-    raiz.querySelectorAll('[data-etapa-ok]').forEach(b => b.onclick = () => executar(b, () => api('etapas.alternar', { ID: b.dataset.etapaOk })).then(depois, () => {}));
-    raiz.querySelectorAll('[data-etapa-del]').forEach(b => b.onclick = async () => { if (await confirmar('Remover etapa', 'Remover esta etapa?', 'Remover')) executar(null, () => api('etapas.excluir', { ID: b.dataset.etapaDel })).then(depois, () => {}); });
+  function ligarEtapas(raiz, paiTipo, paiID, gravar, depois) {
+    raiz.querySelectorAll('[data-etapa-ok]').forEach(b => b.onclick = () => executar(b, () => gravar('etapas.alternar', { ID: b.dataset.etapaOk })).then(depois, () => {}));
+    raiz.querySelectorAll('[data-etapa-del]').forEach(b => b.onclick = async () => { if (await confirmar('Remover etapa', 'Remover esta etapa?', 'Remover')) executar(null, () => gravar('etapas.excluir', { ID: b.dataset.etapaDel })).then(depois, () => {}); });
     const add = raiz.querySelector('[data-etapa-add]'), campo = raiz.querySelector('[data-etapa-nova]'), prazo = raiz.querySelector('[data-etapa-prazo]');
     if (!add) return;
-    const salvar = () => { if (!campo.value.trim()) return campo.focus(); executar(add, () => api('etapas.salvar', { PaiTipo: paiTipo, PaiID: paiID, Titulo: campo.value.trim(), Prazo: prazo.value })).then(depois, () => {}); };
+    const salvar = () => { if (!campo.value.trim()) return campo.focus(); executar(add, () => gravar('etapas.salvar', { PaiTipo: paiTipo, PaiID: paiID, Titulo: campo.value.trim(), Prazo: prazo.value })).then(() => { campo.value = ''; depois(); }, () => {}); };
     add.onclick = salvar; campo.onkeydown = e => { if (e.key === 'Enter') salvar(); };
   }
   /** Barra de progresso com a regra escrita embaixo. */
   function barraProgresso(p, ritmo) {
     const cores = { adiantada: ['ok', 'Adiantada'], no_ritmo: ['ok', 'No ritmo'], atrasada: ['aviso', 'Abaixo do ritmo'], vencida: ['erro', 'Prazo vencido'], concluida: ['ok', 'Concluída'] };
     const r = ritmo && ritmo.situacao ? cores[ritmo.situacao] : null;
-    return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:20px">${p.pct === null ? '—' : p.pct + '%'}</b>${r ? `<span class="selo ${r[0]}" title="${ritmo.esperado !== null ? 'Esperado pelo tempo decorrido: ' + ritmo.esperado + '%' : ''}">${r[1]}</span>` : ''}</div>
+    return `<div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px"><b style="font-size:20px">${p.pct == null ? '—' : p.pct + '%'}</b>${r ? `<span class="selo ${r[0]}" title="${ritmo.esperado != null ? 'Esperado pelo tempo decorrido: ' + ritmo.esperado + '%' : ''}">${r[1]}</span>` : ''}</div>
       <div class="barra" style="margin-top:6px"><span class="ok" style="width:${p.pct || 0}%"></span></div>
-      <div class="tiny" style="margin-top:5px">${esc(p.texto)}${p.pct !== null && ritmo && ritmo.esperado !== null && ritmo.situacao !== 'concluida' ? ' · esperado hoje: ' + ritmo.esperado + '%' : ''}</div>`;
+      <div class="tiny" style="margin-top:5px">${esc(p.texto)}${p.pct != null && ritmo && ritmo.esperado != null && ritmo.situacao !== 'concluida' ? ' · esperado hoje: ' + ritmo.esperado + '%' : ''}</div>`;
   }
 
   /* ---------- gráficos simples (HTML/CSS, sem bibliotecas) ---------- */
@@ -1142,11 +1190,11 @@ const Central = (() => {
     if (!itens.length) return '<div class="tiny">Sem dados no período.</div>';
     const max = Math.max(1, ...itens.map(i => Math.abs(i.valor || 0))), temNeg = itens.some(i => i.valor < 0);
     return `<div class="graf-colunas ${temNeg ? 'com-neg' : ''}">${itens.map(i => { const h = Math.abs(i.valor || 0) / max * 100; return `<div class="gc-col" title="${esc(i.rotulo + ': ' + (i.texto !== undefined ? i.texto : i.valor))}">
-      <div class="gc-area"><span class="gc-barra ${i.valor < 0 ? 'neg' : ''}" style="height:${i.valor === null ? 0 : Math.max(i.valor ? 3 : 0, h)}%"></span></div>
+      <div class="gc-area"><span class="gc-barra ${i.valor < 0 ? 'neg' : ''}" style="height:${i.valor == null ? 0 : Math.max(i.valor ? 3 : 0, h)}%"></span></div>
       <small>${esc(i.rotulo)}</small></div>`; }).join('')}</div>`;
   }
 
-  return { iniciar, ir, api, aviso, abrirModal, fecharModal, confirmar, executar, esc, $, estado, datas, dinheiro, minutos, acoesTopo, NOMES_MES, num, etapasHTML, ligarEtapas, barraProgresso, barras, colunas, apiTela, lerRapido, guardar, digitando, gravarOuGuardar, lerFila, VERSAO_TELA, NOVIDADES };
+  return { iniciar, ir, api, aviso, abrirModal, fecharModal, confirmar, executar, esc, $, estado, datas, dinheiro, minutos, acoesTopo, NOMES_MES, num, etapasHTML, ligarEtapas, barraProgresso, barras, colunas, apiTela, gravadorTela, lerRapido, guardar, digitando, gravarOuGuardar, lerFila, VERSAO_TELA, NOVIDADES };
 })();
 </script>
 
@@ -1260,7 +1308,7 @@ const ModInicio = (() => {
       <div class="tiny">Cadastre suas contas e cartões em Finanças para ver aqui o saldo e o que vence nos próximos dias.</div></div>`;
     const rs = f.reserva;
     const reservaHTML = rs ? `<div class="in-reserva"><div class="in-prog-top"><b>${ic('escudo')} Reserva de emergência ${rs.completa ? '<span class="selo ok">completa' + (rs.desde ? ' desde ' + datas.br(rs.desde) : '') + '</span>' : rs.recompor ? '<span class="selo aviso">recompor</span>' : ''}</b>
-        <span><b class="dinheiro">${R(rs.saldo)}</b> de ${R(rs.meta)}${rs.mesesCobertos !== null ? ' · cobre ' + rs.mesesCobertos.toLocaleString('pt-BR') + ' meses' : ''}</span></div>
+        <span><b class="dinheiro">${R(rs.saldo)}</b> de ${R(rs.meta)}${rs.mesesCobertos != null ? ' · cobre ' + rs.mesesCobertos.toLocaleString('pt-BR') + ' meses' : ''}</span></div>
         <div class="barra" style="margin-top:7px"><span style="width:${rs.pct || 0}%;background:var(--brass)"></span></div></div>` : '';
     const apagar = [f.aPagar7 ? pl(f.aPagar7, 'conta', 'contas') : 'nada vencendo', f.vencidas ? pl(f.vencidas, 'vencida', 'vencidas') : '', f.faturas.length ? pl(f.faturas.length, 'fatura', 'faturas') : ''].filter(Boolean).join(' · ');
     return `<div class="painel in-fin" data-ir="financas">
@@ -1371,17 +1419,17 @@ const ModRelatorios = (() => {
       <div class="eyebrow" style="margin:4px 2px 10px">Período: ${datas.br(r.de)} a ${datas.br(r.ate)}</div>
 
       <div class="grade g4">
-        <div class="stat"><div class="rot">Tarefas concluídas</div><div class="val">${t.concluidas}</div><div class="dica">${t.noPrazo === null ? 'nenhuma com prazo' : t.noPrazo + '% dentro do prazo (' + t.comPrazo + ' com prazo)'}</div></div>
-        <div class="stat"><div class="rot">Consistência nos hábitos</div><div class="val">${h.pct === null ? '—' : h.pct + '%'}</div><div class="dica">${h.feitos} de ${h.previstos} previstos · ${minutos(h.minutos)}</div></div>
+        <div class="stat"><div class="rot">Tarefas concluídas</div><div class="val">${t.concluidas}</div><div class="dica">${t.noPrazo == null ? 'nenhuma com prazo' : t.noPrazo + '% dentro do prazo (' + t.comPrazo + ' com prazo)'}</div></div>
+        <div class="stat"><div class="rot">Consistência nos hábitos</div><div class="val">${h.pct == null ? '—' : h.pct + '%'}</div><div class="dica">${h.feitos} de ${h.previstos} previstos · ${minutos(h.minutos)}</div></div>
         <div class="stat"><div class="rot">Compromissos</div><div class="val">${a.compromissos}</div><div class="dica">${num(a.minutos / 60, 1)} h agendadas · ${pl(a.cancelados, 'cancelado', 'cancelados')}</div></div>
         <div class="stat"><div class="rot">Trading (líquido)</div><div class="val" style="font-size:${moedas.length > 1 ? 16 : 20}px">${moedas.length ? moedas.map(m => `<span class="${r.trading[m].liquido >= 0 ? 'positive' : 'negative'}">${dinheiro(r.trading[m].liquido, m)}</span>`).join('<br>') : '—'}</div>
           <div class="dica">${moedas.map(m => r.trading[m].n + ' op. ' + m).join(' · ') || 'nenhuma operação encerrada'}</div></div>
       </div>
 
       <div class="grade g2">
-        <div class="painel"><h2 style="margin-bottom:10px">Hábitos por hábito</h2>${barras(h.porHabito.map(x => ({ rotulo: (x.Icone ? x.Icone + ' ' : '') + x.Nome + (x.excluido ? ' (excluído)' : ''), valor: x.pct || 0, texto: x.pct === null ? '—' : x.pct + '%' })), { max: 100, cor: 'var(--grad-verde)' })}
+        <div class="painel"><h2 style="margin-bottom:10px">Hábitos por hábito</h2>${barras(h.porHabito.map(x => ({ rotulo: (x.Icone ? x.Icone + ' ' : '') + x.Nome + (x.excluido ? ' (excluído)' : ''), valor: x.pct || 0, texto: x.pct == null ? '—' : x.pct + '%' })), { max: 100, cor: 'var(--grad-verde)' })}
           <div class="tiny" style="margin-top:8px">% = dias feitos ÷ dias previstos (só conta até hoje).</div></div>
-        <div class="painel"><h2 style="margin-bottom:6px">Consistência por semana</h2>${colunas(h.porSemana.map(s => ({ rotulo: sem(s.semana), valor: s.valor, texto: s.valor === null ? '—' : s.valor + '%' })))}</div>
+        <div class="painel"><h2 style="margin-bottom:6px">Consistência por semana</h2>${colunas(h.porSemana.map(s => ({ rotulo: sem(s.semana), valor: s.valor, texto: s.valor == null ? '—' : s.valor + '%' })))}</div>
       </div>
 
       <div class="grade g2">
@@ -1396,15 +1444,15 @@ const ModRelatorios = (() => {
 
       <div class="grade g2">
         <div class="painel"><h2 style="margin-bottom:10px">Metas (situação atual)</h2><div class="tabela"><table style="min-width:0"><thead><tr><th>Meta</th><th>Progresso</th><th>Ritmo</th></tr></thead><tbody>
-          ${r.metas.map(m => `<tr><td>${esc(m.Nome)}<div class="tiny">${esc(m.progresso.texto)}</div></td><td>${m.progresso.pct === null ? '—' : m.progresso.pct + '%'}</td><td>${ritmoTxt(m.ritmo)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nenhuma meta.</td></tr>'}</tbody></table></div></div>
+          ${r.metas.map(m => `<tr><td>${esc(m.Nome)}<div class="tiny">${esc(m.progresso.texto)}</div></td><td>${m.progresso.pct == null ? '—' : m.progresso.pct + '%'}</td><td>${ritmoTxt(m.ritmo)}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nenhuma meta.</td></tr>'}</tbody></table></div></div>
         <div class="painel"><h2 style="margin-bottom:10px">Projetos (situação atual)</h2><div class="tabela"><table style="min-width:0"><thead><tr><th>Projeto</th><th>Progresso</th><th>No período</th></tr></thead><tbody>
-          ${r.projetos.map(p => `<tr><td>${esc(p.Nome)}<div class="tiny">${esc(p.progresso.texto)}${p.atrasadas ? ' · <span class="negative">' + pl(p.atrasadas, 'atrasada', 'atrasadas') + '</span>' : ''}</div></td><td>${p.progresso.pct === null ? '—' : p.progresso.pct + '%'}</td><td>${pl(p.concluidasNoPeriodo, 'tarefa', 'tarefas')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nenhum projeto.</td></tr>'}</tbody></table></div></div>
+          ${r.projetos.map(p => `<tr><td>${esc(p.Nome)}<div class="tiny">${esc(p.progresso.texto)}${p.atrasadas ? ' · <span class="negative">' + pl(p.atrasadas, 'atrasada', 'atrasadas') + '</span>' : ''}</div></td><td>${p.progresso.pct == null ? '—' : p.progresso.pct + '%'}</td><td>${pl(p.concluidasNoPeriodo, 'tarefa', 'tarefas')}</td></tr>`).join('') || '<tr><td colspan="3" class="muted">Nenhum projeto.</td></tr>'}</tbody></table></div></div>
       </div>
 
       ${moedas.map(m => { const x = r.trading[m]; return `<div class="painel"><div class="painel-cab"><h2>Trading · ${m}</h2><span class="tiny">${x.n === 1 ? '1 operação encerrada' : x.n + ' operações encerradas'}</span></div>
         <div class="grade g4" style="margin-bottom:12px">
           <div class="mini"><span>Líquido</span><b class="${x.liquido >= 0 ? 'positive' : 'negative'}">${dinheiro(x.liquido, m)}</b></div><div class="mini"><span>Bruto · custos</span><b>${dinheiro(x.bruto, m)} · ${dinheiro(x.custos, m)}</b></div>
-          <div class="mini"><span>Taxa de acerto</span><b>${num(x.winRate, 1)}%</b></div><div class="mini"><span>Profit factor</span><b>${x.pf === null ? '∞' : num(x.pf, 2)}</b></div></div>
+          <div class="mini"><span>Taxa de acerto</span><b>${num(x.winRate, 1)}%</b></div><div class="mini"><span>Profit factor</span><b>${x.pf == null ? '∞' : num(x.pf, 2)}</b></div></div>
         <div class="grade g2"><div><div class="tiny" style="margin-bottom:4px">Resultado líquido por semana</div>${colunas(x.porSemana.map(s => ({ rotulo: sem(s.semana), valor: s.valor, texto: dinheiro(s.valor, m) })))}</div>
           <div><div class="tiny" style="margin-bottom:8px">Por ativo</div>${barras(x.porAtivo.map(z => ({ rotulo: z.nome + ' (' + z.n + ')', valor: z.liquido, texto: dinheiro(z.liquido, m) })))}</div></div></div>`; }).join('')}`;
     raiz.querySelectorAll('[data-p]').forEach(b => b.onclick = () => { st.preset = b.dataset.p; if (st.preset === 'personalizado') desenhar(); else carregar(); });
@@ -1512,6 +1560,14 @@ const ModHabitos = (() => {
     st.p = p; st.ano = p.ano; st.mes = p.mes;
     if (!st.dia || st.dia > p.hoje) st.dia = p.hoje;
     if (st.dia.slice(0, 7) !== p.ano + '-' + String(p.mes).padStart(2, '0')) st.dia = p.ano + '-' + String(p.mes).padStart(2, '0') + (p.hoje.slice(0, 7) === p.ano + '-' + String(p.mes).padStart(2, '0') ? p.hoje.slice(7) : '-' + String(datas.ultimoDia(p.ano, p.mes)).padStart(2, '0'));
+  }
+
+  /** Tela que veio junto com uma gravação. Na dúvida (outro mês, marcação em andamento, leitura mais nova), busca do servidor. */
+  function mostrarGravado(tela, t0, args) {
+    if (Central.estado.atual !== 'habitos') return;
+    if (!tela || emVoo.size || t0 < (st.baseT || 0) || args !== JSON.stringify(argsPainel())) { carregar(true, true); return; }
+    const dia = st.dia;
+    aplicarPainel(tela, t0); st.dia = dia; desenhar();
   }
 
   async function carregar(silencioso, soNovo) {
@@ -1726,10 +1782,11 @@ const ModHabitos = (() => {
     if (motivo === 'fim') alertar();
     const tirar = () => { const o = lerT(); delete o[id]; gravarT(o); };
     try {
-      const r = await Central.gravarOuGuardar('habitos.tempo', { HabitoID: id, Data: t.dia, Minutos: mins, Somar: true }, { rotulo: t.nome + ' (' + minutos(mins) + ')', op: t.op || undefined });
+      const t0 = ++tick, args = argsPainel(), naTela = Central.estado.atual === 'habitos' && !!st.p;
+      const r = await Central.gravarOuGuardar('habitos.tempo', { HabitoID: id, Data: t.dia, Minutos: mins, Somar: true }, { rotulo: t.nome + ' (' + minutos(mins) + ')', op: t.op || undefined, telaAcao: naTela ? 'habitos.painel' : undefined, telaArgs: args });
       tirar();
       aviso(`${t.nome}: feito, ${minutos(mins)}${r.guardado ? ' guardados no aparelho' : ' registrados'}.`, 'ok');
-      if (raiz && raiz.isConnected && Central.estado.atual === 'habitos') { if (r.guardado) { reaplicar(); desenhar(); } else carregar(true, true); }
+      if (raiz && raiz.isConnected && Central.estado.atual === 'habitos') { if (r.guardado) { reaplicar(); desenhar(); } else mostrarGravado(r.tela, t0, JSON.stringify(args)); }
     } catch (e) {
       tirar();
       aviso(`${t.nome}: não deu para salvar ${minutos(mins)} (${e.message}). Anote o tempo no campo de minutos.`, 'erro');
@@ -1828,7 +1885,8 @@ const ModHabitos = (() => {
 
   async function excluir(h, botao) {
     if (!await confirmar('Excluir hábito', `Excluir "${h.Nome}"? O histórico continua guardado na planilha. Se quiser só parar por um tempo, use Editar → Pausado.`, 'Excluir')) return;
-    executar(botao, () => api('habitos.excluir', { ID: h.ID }), 'Hábito excluído.').then(() => carregar(true, true), () => {});
+    const t0 = ++tick, args = argsPainel();
+    executar(botao, () => apiTela('habitos.excluir', { ID: h.ID }, 'habitos.painel', args), 'Hábito excluído.').then(r => mostrarGravado(r.tela, t0, JSON.stringify(args)), () => {});
   }
 
   async function formHabito(h) {
@@ -1866,7 +1924,8 @@ const ModHabitos = (() => {
         Dias: f === 'semanal' ? Array.from(document.querySelectorAll('#fhSemana input:checked')).map(x => x.value).join(',') : f === 'mensal' ? v('fhDiasMes') : '' };
       if (!dados.Nome) return aviso('Informe o nome do hábito.', 'erro');
       if (h) Object.assign(dados, { ID: h.ID, _versao: h.AtualizadoEm, Ativo: !document.getElementById('fhAtivo').checked });
-      executar(e.target, () => api('habitos.salvar', dados), 'Hábito salvo.').then(() => { fecharModal(); carregar(true, true); }, () => {});
+      const t0 = ++tick, args = argsPainel();
+      executar(e.target, () => apiTela('habitos.salvar', dados, 'habitos.painel', args), 'Hábito salvo.').then(r => { fecharModal(); mostrarGravado(r.tela, t0, JSON.stringify(args)); }, () => {});
     };
   }
 
@@ -1881,7 +1940,7 @@ const ModHabitos = (() => {
  * Estatísticas usam o resultado LÍQUIDO (bruto − custos).
  *******************************************************/
 const ModTrading = (() => {
-  const { api, aviso, confirmar, executar, esc, datas, dinheiro, acoesTopo, num, apiTela, lerRapido } = Central;
+  const { api, aviso, confirmar, executar, esc, datas, dinheiro, acoesTopo, num, gravadorTela, lerRapido } = Central;
   const TENDENCIAS = ['Alta', 'Baixa', 'Lateralidade', 'Indefinida'];
   const ONDAS = ['Onda 1', 'Onda 2', 'Onda 3', 'Onda 4', 'Onda 5', 'Onda A', 'Onda B', 'Onda C'];
   const MARCADORES = ['O preço esta na MME 9', 'O preço esta na MMA 20', 'O preço esta na MMA 50', 'O preço esta na MMA 200', '20 esta LONGE da 200',
@@ -1907,14 +1966,17 @@ const ModTrading = (() => {
     carregar();
   }
 
+  function mostrar(d) {
+    st.d = d;
+    if (!st.calA) { st.calA = Number(d.hoje.slice(0, 4)); st.calM = Number(d.hoje.slice(5, 7)); }
+    desenhar();
+  }
+  const { gravar, recarregar, momento } = gravadorTela('trading.dados', () => ({}), mostrar, () => carregar(true, true));
   async function carregar(silencioso, soNovo) {
     if (!st.d) raiz.innerHTML = '<div class="carregando">Carregando operações…</div>';
+    const pedida = momento();
     try {
-      await lerRapido('trading.dados', {}, d => {
-        st.d = d;
-        if (!st.calA) { st.calA = Number(d.hoje.slice(0, 4)); st.calM = Number(d.hoje.slice(5, 7)); }
-        desenhar();
-      }, { soNovo: soNovo });
+      await lerRapido('trading.dados', {}, d => { if (pedida === momento()) mostrar(d); }, { soNovo: soNovo });
     } catch (e) {
       if (st.d && !document.querySelector('#tela > .carregando')) return aviso(e.message, 'erro'); console.error(e);
       raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="trTentar">Tentar de novo</button></div>`;
@@ -2162,7 +2224,7 @@ const ModTrading = (() => {
     if (st.editando && st.editando.ResultadoBruto !== '' && st.editando.Status === 'ENCERRADA') {
       const o = optAtivo();
       const calc = calcBruto(o, st.editando.Direcao, Number(st.editando.Lote), Number(st.editando.Entrada), Number(st.editando.Saida));
-      if (calc !== null && Math.abs(calc - Number(st.editando.ResultadoBruto)) > 0.005) $f('tManual').checked = true;
+      if (calc != null && Math.abs(calc - Number(st.editando.ResultadoBruto)) > 0.005) $f('tManual').checked = true;
     }
     ['tAtivo', 'tDirecao', 'tLote', 'tEntrada', 'tSaida', 'tFeData', 'tFeHora', 'tCustos', 'tBruto', 'tManual', 'tMoeda'].forEach(id => $f(id).addEventListener('input', previa));
     ['tAtivo', 'tDirecao', 'tLote', 'tEntrada', 'tSaida', 'tStop', 'tAlvo', 'tRisco', 'tCustos', 'tBruto', 'tManual', 'tCorrigir'].forEach(id => { const e = $f(id); if (!e) return; e.addEventListener('input', previaRisco); e.addEventListener('change', previaRisco); });
@@ -2177,17 +2239,17 @@ const ModTrading = (() => {
     const box = $f('tRiscoPrevia'); if (!box) return;
     const o = optAtivo(), dir = val('tDirecao'), lote = Number(val('tLote')), ent = Number(val('tEntrada')), stop = Number(val('tStop')), alvo = Number(val('tAlvo'));
     const moeda = $f('tMoeda').value, auto = stop > 0 ? calcBruto(o, dir, lote, ent, stop) : null;
-    $f('tRiscoCampo').classList.toggle('hide', !(stop > 0) || auto !== null);
+    $f('tRiscoCampo').classList.toggle('hide', !(stop > 0) || auto != null);
     if (!(stop > 0)) { box.innerHTML = '<div class="tiny" style="grid-column:1/-1">Sem stop informado: a operação entra nas estatísticas, mas sem o resultado em R.</div>'; return; }
     if ((dir === 'Compra' && stop >= ent) || (dir === 'Venda' && stop <= ent)) { box.innerHTML = `<div class="tiny negative" style="grid-column:1/-1">Na ${dir.toLowerCase()}, o stop fica ${dir === 'Compra' ? 'abaixo' : 'acima'} da entrada.</div>`; return; }
-    const risco = auto !== null ? Math.abs(auto) : Number(val('tRisco')) || 0;
+    const risco = auto != null ? Math.abs(auto) : Number(val('tRisco')) || 0;
     const corrigindo = ($f('tCorrigir') && $f('tCorrigir').checked) || (st.editando && st.editando.Ativo !== val('tAtivo'));
     const riscoInicial = !corrigindo && st.editando && Number(st.editando.RiscoInicial) > 0 ? Number(st.editando.RiscoInicial) : risco;
     const rr = alvo > 0 && ent > 0 ? Math.abs(alvo - ent) / Math.abs(ent - stop) : null;
     const fechada = val('tSaida') && val('tFeData'), liq = fechada ? (Number($f('tBruto').value) || 0) - (Number(val('tCustos')) || 0) : null;
     box.innerHTML = `<div><span class="tiny">Risco no stop ${st.editando ? 'atual' : ''}</span><b class="negative">${risco ? dinheiro(risco, moeda) : '—'}</b></div>
       <div><span class="tiny">Alvo ÷ risco</span><b>${rr ? num(rr, 1) + ' : 1' : '—'}</b></div>
-      <div><span class="tiny">Resultado em R${st.editando ? ' (base inicial)' : ''}</span><b class="${liq === null ? 'muted' : liq >= 0 ? 'positive' : 'negative'}">${liq !== null && riscoInicial ? (liq > 0 ? '+' : '') + num(liq / riscoInicial, 2) + 'R' : '—'}</b></div>
+      <div><span class="tiny">Resultado em R${st.editando ? ' (base inicial)' : ''}</span><b class="${liq == null ? 'muted' : liq >= 0 ? 'positive' : 'negative'}">${liq != null && riscoInicial ? (liq > 0 ? '+' : '') + num(liq / riscoInicial, 2) + 'R' : '—'}</b></div>
       ${st.editando && Number(st.editando.RiscoInicial) > 0 && !corrigindo ? `<div class="tiny" style="grid-column:1/-1">Risco inicial preservado: ${dinheiro(riscoInicial, moeda)}. Mover o stop não muda a base do R. Se o plano foi digitado errado, marque "Corrigir o plano original" abaixo.</div>` : ''}
       ${corrigindo && st.editando ? '<div class="tiny" style="grid-column:1/-1;color:var(--amber-ink)">O risco inicial e os parâmetros do ativo serão recalculados com os valores atuais.</div>' : ''}`;
   }
@@ -2195,7 +2257,7 @@ const ModTrading = (() => {
   /* ================= diário do trader ================= */
   const EMOCOES = { calmo: 'Calmo', confiante: 'Confiante', ansioso: 'Ansioso', medo: 'Com medo', ganancia: 'Ganancioso', vinganca: 'Querendo recuperar (vingança)', euforico: 'Eufórico', cansado: 'Cansado' };
   function estatR(arr) {
-    const com = arr.filter(t => t.RMultiplo !== '' && t.RMultiplo !== undefined && t.RMultiplo !== null);
+    const com = arr.filter(t => t.RMultiplo !== '' && t.RMultiplo !== undefined && t.RMultiplo != null);
     const soma = com.reduce((s, t) => s + Number(t.RMultiplo), 0), g = com.filter(t => t.RMultiplo > 0), p = com.filter(t => t.RMultiplo < 0);
     return { n: com.length, media: com.length ? soma / com.length : null, total: soma,
       ganho: g.length ? g.reduce((s, t) => s + Number(t.RMultiplo), 0) / g.length : null, perda: p.length ? p.reduce((s, t) => s + Number(t.RMultiplo), 0) / p.length : null };
@@ -2209,7 +2271,7 @@ const ModTrading = (() => {
     arr.forEach(t => { const k = chave(t); if (!k) return; (m[k] = m[k] || []).push(t); });
     return Object.keys(m).map(k => {
       const ts = m[k], tot = ts.reduce((s, t) => s + liquido(t), 0), r = estatR(ts);
-      return { nome: rotulos ? (rotulos[k] || k) : k, n: ts.length, total: tot, txt: dinheiro(tot, moeda) + (r.media !== null ? ' · ' + (r.media > 0 ? '+' : '') + num(r.media, 2) + 'R' : '') };
+      return { nome: rotulos ? (rotulos[k] || k) : k, n: ts.length, total: tot, txt: dinheiro(tot, moeda) + (r.media != null ? ' · ' + (r.media > 0 ? '+' : '') + num(r.media, 2) + 'R' : '') };
     }).sort((a, b) => b.total - a.total);
   }
   function diarioHTML(enc, moeda) {
@@ -2218,8 +2280,8 @@ const ModTrading = (() => {
     const custoFora = fora.reduce((s, t) => s + liquido(t), 0);
     return `<div class="painel"><div class="painel-cab"><h2>Diário do trader</h2><span class="tiny">risco, disciplina e emocional</span></div>
       <div class="grade g4">
-        <div class="stat"><div class="rot">Expectativa em R</div><div class="val ${r.media > 0 ? 'positive' : r.media < 0 ? 'negative' : ''}">${r.media !== null ? (r.media > 0 ? '+' : '') + num(r.media, 2) + 'R' : '—'}</div><div class="dica">quanto ganha, em média, por real arriscado</div></div>
-        <div class="stat"><div class="rot">Ganho / perda médios</div><div class="val" style="font-size:20px">${r.ganho !== null ? '+' + num(r.ganho, 1) + 'R' : '—'} <span class="muted">/</span> ${r.perda !== null ? num(r.perda, 1) + 'R' : '—'}</div><div class="dica">perda maior que −1R = stop desrespeitado</div></div>
+        <div class="stat"><div class="rot">Expectativa em R</div><div class="val ${r.media > 0 ? 'positive' : r.media < 0 ? 'negative' : ''}">${r.media != null ? (r.media > 0 ? '+' : '') + num(r.media, 2) + 'R' : '—'}</div><div class="dica">quanto ganha, em média, por real arriscado</div></div>
+        <div class="stat"><div class="rot">Ganho / perda médios</div><div class="val" style="font-size:20px">${r.ganho != null ? '+' + num(r.ganho, 1) + 'R' : '—'} <span class="muted">/</span> ${r.perda != null ? num(r.perda, 1) + 'R' : '—'}</div><div class="dica">perda maior que −1R = stop desrespeitado</div></div>
         <div class="stat"><div class="rot">Seguiu o plano</div><div class="val">${plano.length ? Math.round((plano.length - fora.length) / plano.length * 100) + '%' : '—'}</div><div class="dica">${fora.length ? 'fora do plano: ' + dinheiro(custoFora, moeda) : 'das operações marcadas'}</div></div>
         <div class="stat"><div class="rot">Operações com stop</div><div class="val">${enc.length ? comStop + '%' : '—'}</div><div class="dica">${r.n} de ${enc.length} encerradas</div></div>
       </div>
@@ -2249,8 +2311,8 @@ const ModTrading = (() => {
       <div class="modal-acoes"><button class="btn sec" id="lmCanc">Cancelar</button><button class="btn" id="lmOk">Salvar limites</button></div>`);
     $f('lmCanc').onclick = Central.fecharModal;
     const n = v => String(v || '').replace(/\./g, '').replace(',', '.');
-    $f('lmOk').onclick = e => executar(e.target, () => api('trading.limitesSalvar', { perda: { BRL: n(val('lmBRL')), USD: n(val('lmUSD')) }, maxOps: val('lmOps') }), 'Limites salvos.')
-      .then(() => { Central.fecharModal(); carregar(true, true); }, () => {});
+    $f('lmOk').onclick = e => executar(e.target, () => gravar('trading.limitesSalvar', { perda: { BRL: n(val('lmBRL')), USD: n(val('lmUSD')) }, maxOps: val('lmOps') }), 'Limites salvos.')
+      .then(() => { Central.fecharModal(); recarregar(); }, () => {});
   }
   function resumoCalendario() {
     const enc = filtrados().filter(t => t.Status === 'ENCERRADA'), moeda = st.filtro.moeda;
@@ -2280,14 +2342,14 @@ const ModTrading = (() => {
     }
     $f('trSalvar').textContent = 'Salvar e encerrar';
     const calc = calcBruto(o, val('tDirecao'), Number(val('tLote')), Number(val('tEntrada')), Number(val('tSaida')));
-    $f('tManual').disabled = calc === null;
-    if (calc !== null && !manual) { bruto.value = calc.toFixed(2); bruto.disabled = true; }
+    $f('tManual').disabled = calc == null;
+    if (calc != null && !manual) { bruto.value = calc.toFixed(2); bruto.disabled = true; }
     else bruto.disabled = false;
     const b = Number(bruto.value) || 0, c = Number(val('tCustos')) || 0, l = b - c;
-    box.innerHTML = `<div><span class="tiny">Bruto ${calc !== null && !manual ? '(calculado)' : '(informado)'}</span><b>${dinheiro(b, moeda)}</b></div>
+    box.innerHTML = `<div><span class="tiny">Bruto ${calc != null && !manual ? '(calculado)' : '(informado)'}</span><b>${dinheiro(b, moeda)}</b></div>
       <div><span class="tiny">Custos</span><b class="muted">− ${dinheiro(c, moeda)}</b></div>
       <div><span class="tiny">Líquido</span><b class="${l >= 0 ? 'positive' : 'negative'}">${dinheiro(l, moeda)}</b></div>
-      ${calc === null ? '<div class="tiny" style="grid-column:1/-1">Este ativo não tem cálculo automático (veja Configurações → Listas do trading). Digite o resultado bruto.</div>' : ''}`;
+      ${calc == null ? '<div class="tiny" style="grid-column:1/-1">Este ativo não tem cálculo automático (veja Configurações → Listas do trading). Digite o resultado bruto.</div>' : ''}`;
   }
 
   function dadosForm() {
@@ -2311,18 +2373,17 @@ const ModTrading = (() => {
   function salvar(e) {
     const d = dadosForm();
     if (!d.Ativo) return aviso('Escolha o ativo.', 'erro');
-    executar(e.target, () => apiTela('trading.salvar', d, 'trading.dados', {})).then(r => {
-      const t = r.dados;
+    executar(e.target, () => gravar('trading.salvar', d)).then(t => {
       aviso(t.Status === 'ENCERRADA' ? 'Encerrada com resultado líquido de ' + dinheiro(t.ResultadoLiquido, t.Moeda) + '.' : 'Operação registrada como aberta.', 'ok');
       fecharForm();
-      if (r.tela) { st.d = r.tela; desenhar(); } else carregar(true, true);
+      recarregar();
     }, () => {});
   }
 
   async function excluir(e) {
     if (!st.editando) return;
     if (!await confirmar('Excluir operação', `Excluir a operação de ${st.editando.Ativo} de ${datas.br(st.editando.AberturaData)}? Ela sai das estatísticas, mas continua guardada na planilha.`, 'Excluir')) return;
-    executar(e.target, () => api('trading.excluir', { ID: st.editando.ID }), 'Operação excluída.').then(() => { fecharForm(); carregar(true, true); }, () => {});
+    executar(e.target, () => gravar('trading.excluir', { ID: st.editando.ID }), 'Operação excluída.').then(() => { fecharForm(); recarregar(); }, () => {});
   }
 
   /* ================= parecer técnico (motor do painel anterior) ================= */
@@ -2420,7 +2481,7 @@ const ModTrading = (() => {
  * Visões: dia, semana, mês e lista. Sincronização com o Google Agenda.
  *******************************************************/
 const ModAgenda = (() => {
-  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, acoesTopo, lerRapido } = Central;
+  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, acoesTopo, gravadorTela, lerRapido } = Central;
   const SEMANA = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
   const LEMBRETES = [['', 'Sem lembrete'], ['0', 'Na hora'], ['5', '5 min antes'], ['10', '10 min antes'], ['15', '15 min antes'], ['30', '30 min antes'], ['60', '1 hora antes'], ['120', '2 horas antes'], ['1440', '1 dia antes']];
   const celular = () => window.matchMedia('(max-width: 860px)').matches;
@@ -2465,14 +2526,16 @@ const ModAgenda = (() => {
     carregar();
   }
 
+  const { gravar, recarregar, momento } = gravadorTela('agenda.periodo', () => periodo(), d => { st.d = d; desenhar(); }, () => carregar(true, true));
   async function carregar(silencioso, soNovo) {
     if (!st.d || !silencioso) raiz.innerHTML = '<div class="carregando">Carregando agenda…</div>';
     try {
       if (!st.ref) st.ref = Central.estado.hoje || datas.hojeLocal();
-      const pedido = periodo();
+      const pedido = periodo(), pedida = momento();
       await lerRapido('agenda.periodo', pedido, d => {
         const p = periodo();
         if (p.de !== pedido.de || p.ate !== pedido.ate) return;   // a pessoa já mudou de período
+        if (pedida !== momento()) return;                       // já há uma tela mais nova, vinda de uma gravação
         st.d = d; desenhar();
       }, { soNovo: soNovo });
     } catch (e) {
@@ -2595,8 +2658,8 @@ const ModAgenda = (() => {
   }
   async function sincronizar(botao) {
     if (botao) botao.innerHTML = ic('atualizar') + ' Sincronizando…';
-    try { const r = await executar(botao, () => api('agenda.sincronizar')); aviso(textoResumo(r), r.erros || r.conflitos ? 'erro' : 'ok'); } catch (e) {}
-    carregar(true, true);
+    try { const r = await executar(botao, () => gravar('agenda.sincronizar')); aviso(textoResumo(r), r.erros || r.conflitos ? 'erro' : 'ok'); } catch (e) {}
+    recarregar();
   }
 
   async function configSync() {
@@ -2615,12 +2678,12 @@ const ModAgenda = (() => {
         <div class="campo"><label>Calendário</label><select id="csCal">${cals.map(c => `<option value="${esc(c.id)}" ${c.principal ? 'selected' : ''}>${esc(c.nome)}${c.principal ? ' (principal)' : ''}</option>`).join('')}</select></div>
         <div class="modal-acoes"><button class="btn sec" id="csF">Cancelar</button><button class="btn" id="csCon">Conectar e sincronizar</button></div>`}`);
     $a('csF').onclick = fecharModal;
-    if ($a('csCon')) $a('csCon').onclick = e => { e.target.textContent = 'Conectando… (a primeira vez pode levar 1 minuto)'; executar(e.target, () => api('agenda.conectar', { calendarioId: val('csCal') })).then(r => { fecharModal(); aviso(textoResumo(r.resumo), 'ok'); carregar(true, true); }, () => { e.target.textContent = 'Conectar e sincronizar'; }); };
-    if ($a('csAuto')) $a('csAuto').onchange = e => executar(null, () => api('agenda.automatico', { ligar: e.target.checked }), e.target.checked ? 'Sincronização automática ligada.' : 'Sincronização automática desligada.').then(() => carregar(true, true), () => { e.target.checked = !e.target.checked; });
+    if ($a('csCon')) $a('csCon').onclick = e => { e.target.textContent = 'Conectando… (a primeira vez pode levar 1 minuto)'; executar(e.target, () => gravar('agenda.conectar', { calendarioId: val('csCal') })).then(r => { fecharModal(); aviso(textoResumo(r.resumo), 'ok'); recarregar(); }, () => { e.target.textContent = 'Conectar e sincronizar'; }); };
+    if ($a('csAuto')) $a('csAuto').onchange = e => executar(null, () => gravar('agenda.automatico', { ligar: e.target.checked }), e.target.checked ? 'Sincronização automática ligada.' : 'Sincronização automática desligada.').then(() => recarregar(), () => { e.target.checked = !e.target.checked; });
     if ($a('csAgora')) $a('csAgora').onclick = e => { fecharModal(); sincronizar($a('agSyncAgora')); };
     if ($a('csDesc')) $a('csDesc').onclick = async () => {
       if (!await confirmar('Desconectar do Google Agenda', 'O app para de sincronizar. Nada é apagado, nem aqui nem no Google.', 'Desconectar')) return;
-      executar(null, () => api('agenda.desconectar'), 'Agenda desconectada do Google.').then(() => carregar(true, true), () => {});
+      executar(null, () => gravar('agenda.desconectar'), 'Agenda desconectada do Google.').then(() => recarregar(), () => {});
     };
   }
 
@@ -2634,8 +2697,8 @@ const ModAgenda = (() => {
       <div class="grade g2"><div class="mini"><span>No app</span><div style="margin-top:6px;font-size:14px">${linha(e)}</div></div><div class="mini"><span>No Google Agenda</span><div style="margin-top:6px;font-size:14px">${linha(g)}</div></div></div>
       <div class="modal-acoes"><button class="btn sec" id="rsF">Depois</button><button class="btn sec" id="rsG">Manter a do Google</button><button class="btn" id="rsA">Manter a do app</button></div>`);
     $a('rsF').onclick = fecharModal;
-    $a('rsG').onclick = ev => executar(ev.target, () => api('agenda.resolver', { ID: id, manter: 'google' }), 'Conflito resolvido.').then(() => { fecharModal(); carregar(true, true); }, () => {});
-    $a('rsA').onclick = ev => executar(ev.target, () => api('agenda.resolver', { ID: id, manter: 'app' }), 'Conflito resolvido.').then(() => { fecharModal(); carregar(true, true); }, () => {});
+    $a('rsG').onclick = ev => executar(ev.target, () => gravar('agenda.resolver', { ID: id, manter: 'google' }), 'Conflito resolvido.').then(() => { fecharModal(); recarregar(); }, () => {});
+    $a('rsA').onclick = ev => executar(ev.target, () => gravar('agenda.resolver', { ID: id, manter: 'app' }), 'Conflito resolvido.').then(() => { fecharModal(); recarregar(); }, () => {});
   }
 
   /* ---------- formulário ---------- */
@@ -2699,7 +2762,7 @@ const ModAgenda = (() => {
     $a('feCanc').onclick = fecharModal;
     if ($a('feExc')) $a('feExc').onclick = async () => {
       if (!await confirmar('Excluir compromisso', `Excluir "${e.Titulo}"${e.Recorrencia ? ' e todas as repetições' : ''}?${e.GoogleID ? ' Ele também será excluído do Google Agenda.' : ''}`, 'Excluir')) return;
-      executar(null, () => api('agenda.excluir', { ID: e.ID })).then(r => { aviso(r.aviso || 'Compromisso excluído.', r.aviso ? 'erro' : 'ok'); carregar(true, true); }, () => {});
+      executar(null, () => gravar('agenda.excluir', { ID: e.ID })).then(r => { aviso(r.aviso || 'Compromisso excluído.', r.aviso ? 'erro' : 'ok'); recarregar(); }, () => {});
     };
     $a('feSalvar').onclick = ev => {
       const rep = val('feRep');
@@ -2712,10 +2775,10 @@ const ModAgenda = (() => {
       if ($a('feStatus')) dados.Status = val('feStatus');
       if (!dados.Titulo) return aviso('Informe o título.', 'erro');
       if (e) Object.assign(dados, { ID: e.ID, _versao: e.AtualizadoEm });
-      executar(ev.target, () => api('agenda.salvar', dados)).then(r => {
+      executar(ev.target, () => gravar('agenda.salvar', dados)).then(r => {
         fecharModal(); aviso(r.aviso || 'Compromisso salvo' + (r.evento.SyncEstado === 'ok' && r.evento.GoogleID ? ' e enviado ao Google Agenda.' : '.'), r.aviso ? 'erro' : 'ok');
         if (!e && dados.Data && (dados.Data < periodo().de || dados.Data > periodo().ate)) st.ref = dados.Data;
-        carregar(true, true);
+        recarregar();
       }, () => {});
     };
   }
@@ -2730,7 +2793,7 @@ const ModAgenda = (() => {
  *******************************************************/
 const ModTarefas = (() => {
   const REPETIR = { '': '', diaria: 'todo dia', dias_uteis: 'de segunda a sexta', semanal: 'toda semana', mensal: 'todo mês', anual: 'todo ano' };
-  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, acoesTopo, apiTela, lerRapido } = Central;
+  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, acoesTopo, gravadorTela, lerRapido } = Central;
   const PRIOR = { urgente: ['Urgente', 'erro'], alta: ['Alta', 'aviso'], normal: ['Normal', ''], baixa: ['Baixa', ''] };
   const ORDEM_PRIOR = { urgente: 0, alta: 1, normal: 2, baixa: 3 };
   const STATUS = { nao_iniciada: 'Não iniciada', em_andamento: 'Em andamento', aguardando: 'Aguardando', concluida: 'Concluída', cancelada: 'Cancelada' };
@@ -2746,9 +2809,12 @@ const ModTarefas = (() => {
     $t('taNova').onclick = () => { if (!st.d) return aviso('Aguarde as tarefas carregarem…'); form(null); };
     carregar();
   }
+  function mostrar(d) { st.d = d; desenhar(); }
+  const { gravar, recarregar, momento } = gravadorTela('tarefas.dados', () => ({}), mostrar, () => carregar(true, true));
   async function carregar(silencioso, soNovo) {
     if (!st.d) raiz.innerHTML = '<div class="carregando">Carregando tarefas…</div>';
-    try { await lerRapido('tarefas.dados', {}, d => { st.d = d; desenhar(); }, { soNovo: soNovo }); }
+    const pedida = momento();
+    try { await lerRapido('tarefas.dados', {}, d => { if (pedida === momento()) mostrar(d); }, { soNovo: soNovo }); }
     catch (e) { if (st.d && !document.querySelector('#tela > .carregando')) return aviso(e.message, 'erro'); console.error(e); raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="taTentar">Tentar de novo</button></div>`; $t('taTentar').onclick = () => carregar(); }
   }
 
@@ -2855,13 +2921,13 @@ const ModTarefas = (() => {
     const rapida = () => {
       const tit = val('taRapida'); if (!tit) return $t('taRapida').focus();
       const p = val('taRapidaPrazo'), prazo = p === 'hoje' ? st.d.hoje : p === 'amanha' ? datas.somar(st.d.hoje, 1) : '';
-      executar($t('taRapidaBtn'), () => apiTela('tarefas.salvar', { Titulo: tit, Prazo: prazo }, 'tarefas.dados', {}), 'Tarefa adicionada.').then(r => { if (r.tela) { st.d = r.tela; desenhar(); } else carregar(true, true); $t('taRapida').focus(); }, () => {});
+      executar($t('taRapidaBtn'), () => gravar('tarefas.salvar', { Titulo: tit, Prazo: prazo }), 'Tarefa adicionada.').then(() => { if ($t('taRapida')) $t('taRapida').value = ''; recarregar(); if ($t('taRapida')) $t('taRapida').focus(); }, () => {});
     };
     $t('taRapidaBtn').onclick = rapida; $t('taRapida').onkeydown = e => { if (e.key === 'Enter') rapida(); };
     q('[data-ok]').forEach(b => b.onclick = () => {
       const t = st.d.tarefas.find(x => x.ID === b.dataset.ok), concluir = t.Status !== 'concluida';
       b.classList.toggle('feito', concluir);   // resposta visual imediata
-      executar(b, () => apiTela('tarefas.concluir', { ID: t.ID, concluida: concluir }, 'tarefas.dados', {}), concluir ? 'Tarefa concluída.' : 'Tarefa reaberta.').then(r => { if (r.tela) { st.d = r.tela; desenhar(); } else carregar(true, true); }, () => carregar(true, true));
+      executar(b, () => gravar('tarefas.concluir', { ID: t.ID, concluida: concluir }), concluir ? 'Tarefa concluída.' : 'Tarefa reaberta.').then(recarregar, recarregar);
     });
     q('[data-abrir]').forEach(b => b.onclick = () => form(st.d.tarefas.find(x => x.ID === b.dataset.abrir)));
     q('[data-agendar]').forEach(b => b.onclick = () => agendar(st.d.tarefas.find(x => x.ID === b.dataset.agendar)));
@@ -2897,14 +2963,14 @@ const ModTarefas = (() => {
     $t('tfCanc').onclick = fecharModal;
     if ($t('tfExc')) $t('tfExc').onclick = async () => {
       if (!await confirmar('Excluir tarefa', `Excluir "${t.Titulo}"?${t.EventoID ? ' O compromisso na agenda continua, só perde o vínculo.' : ''}`, 'Excluir')) return;
-      executar(null, () => api('tarefas.excluir', { ID: t.ID }), 'Tarefa excluída.').then(() => carregar(true, true), () => {});
+      executar(null, () => gravar('tarefas.excluir', { ID: t.ID }), 'Tarefa excluída.').then(recarregar, () => {});
     };
     $t('tfSalvar').onclick = e => {
       const dados = { Titulo: val('tfTit'), Prazo: val('tfPrazo'), Hora: val('tfHora'), Repetir: val('tfRep'), Prioridade: val('tfPrior'), Status: val('tfStatus'), Area: val('tfArea'),
         CategoriaID: val('tfCat'), ProjetoID: val('tfProj'), MetaID: val('tfMeta'), Descricao: val('tfDesc') };
       if (!dados.Titulo) return aviso('Informe o título.', 'erro');
       if (t) Object.assign(dados, { ID: t.ID, _versao: t.AtualizadoEm });
-      executar(e.target, () => api('tarefas.salvar', dados), 'Tarefa salva.').then(() => { fecharModal(); carregar(true, true); }, () => {});
+      executar(e.target, () => gravar('tarefas.salvar', dados), 'Tarefa salva.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
   }
 
@@ -2916,8 +2982,8 @@ const ModTarefas = (() => {
         <div class="campo"><label>Fim</label><input id="agFim" type="time" value=""></div></div>
       <div class="modal-acoes"><button class="btn sec" id="agCanc">Cancelar</button><button class="btn" id="agOk">Agendar</button></div>`);
     $t('agCanc').onclick = fecharModal;
-    $t('agOk').onclick = e => executar(e.target, () => api('tarefas.paraAgenda', { ID: t.ID, Data: val('agData'), HoraInicio: val('agIni'), HoraFim: val('agFim') })).then(r => {
-      fecharModal(); aviso(r.aviso || 'Tarefa colocada na agenda' + (r.evento.GoogleID ? ' e no Google Agenda.' : '.'), r.aviso ? 'erro' : 'ok'); carregar(true, true);
+    $t('agOk').onclick = e => executar(e.target, () => gravar('tarefas.paraAgenda', { ID: t.ID, Data: val('agData'), HoraInicio: val('agIni'), HoraFim: val('agFim') })).then(r => {
+      fecharModal(); aviso(r.aviso || 'Tarefa colocada na agenda' + (r.evento.GoogleID ? ' e no Google Agenda.' : '.'), r.aviso ? 'erro' : 'ok'); recarregar();
     }, () => {});
   }
 
@@ -2930,7 +2996,7 @@ const ModTarefas = (() => {
  * CENTRAL DE GESTÃO — Módulo Metas (tela)
  *******************************************************/
 const ModMetas = (() => {
-  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, acoesTopo, lerRapido, etapasHTML, ligarEtapas, barraProgresso, num } = Central;
+  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, acoesTopo, gravadorTela, lerRapido, etapasHTML, ligarEtapas, barraProgresso, num } = Central;
   const IND = { valor: 'Por valor (ex.: dinheiro, kg, páginas)', etapas: 'Por etapas concluídas', tarefas: 'Por tarefas concluídas', qualitativo: 'Qualitativo (sem percentual)' };
   const STATUS = { ativa: 'Ativa', pausada: 'Pausada', concluida: 'Concluída', cancelada: 'Cancelada' };
   const st = { d: null, filtro: 'ativa', aberta: null };
@@ -2945,10 +3011,13 @@ const ModMetas = (() => {
     if ($m('meNova')) $m('meNova').onclick = () => { if (!st.d) return aviso('Aguarde as metas carregarem…'); form(null); };
     if ($m('meVoltar')) $m('meVoltar').onclick = () => { st.aberta = null; topo(); desenhar(); };
   }
+  function mostrar(d) { st.d = d; if (st.aberta && !st.d.metas.find(x => x.ID === st.aberta)) st.aberta = null; topo(); desenhar(); }
+  const { gravar, recarregar, momento } = gravadorTela('metas.dados', () => ({}), mostrar, () => carregar(true, true));
   async function carregar(silencioso, soNovo) {
     if (!st.d) raiz.innerHTML = '<div class="carregando">Carregando metas…</div>';
+    const pedida = momento();
     try {
-      await lerRapido('metas.dados', {}, d => { st.d = d; if (st.aberta && !st.d.metas.find(x => x.ID === st.aberta)) st.aberta = null; topo(); desenhar(); }, { soNovo: soNovo });
+      await lerRapido('metas.dados', {}, d => { if (pedida === momento()) mostrar(d); }, { soNovo: soNovo });
     } catch (e) {
       if (st.d && !document.querySelector('#tela > .carregando')) return aviso(e.message, 'erro'); console.error(e);
       raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="meTentar">Tentar de novo</button></div>`; $m('meTentar').onclick = () => carregar();
@@ -2966,7 +3035,7 @@ const ModMetas = (() => {
       <div class="grade g3">
         <div class="stat"><div class="rot">Metas ativas</div><div class="val">${ativas.length}</div><div class="dica">${pl(st.d.metas.filter(m => m.Status === 'concluida').length, 'concluída', 'concluídas')} no total</div></div>
         <div class="stat"><div class="rot">Precisam de atenção</div><div class="val ${atencao ? 'negative' : ''}">${atencao}</div><div class="dica">abaixo do ritmo ou com prazo vencido</div></div>
-        <div class="stat"><div class="rot">Progresso médio</div><div class="val">${(() => { const c = ativas.filter(m => m.progresso.pct !== null); return c.length ? Math.round(c.reduce((s, m) => s + m.progresso.pct, 0) / c.length) + '%' : '—'; })()}</div><div class="dica">das ativas com percentual</div></div>
+        <div class="stat"><div class="rot">Progresso médio</div><div class="val">${(() => { const c = ativas.filter(m => m.progresso.pct != null); return c.length ? Math.round(c.reduce((s, m) => s + m.progresso.pct, 0) / c.length) + '%' : '—'; })()}</div><div class="dica">das ativas com percentual</div></div>
       </div>
       <div class="painel">
         <div class="painel-cab"><div class="chips">${[['ativa', 'Em andamento'], ['concluida', 'Concluídas'], ['todas', 'Todas']].map(f => `<button class="chip ${st.filtro === f[0] ? 'ativo' : ''}" data-f="${f[0]}">${f[1]}</button>`).join('')}</div></div>
@@ -2994,7 +3063,7 @@ const ModMetas = (() => {
           <div class="linha-acoes"><button class="btn sec peq" id="meEditar">Editar</button><button class="btn perigo peq" id="meExcluir">Excluir</button></div></div>
         <div class="grade g2">
           <div>${barraProgresso(m.progresso, m.ritmo)}<div class="tiny" style="margin-top:4px">Regra: ${esc(m.progresso.regra)}</div></div>
-          <div class="kv"><span>Início</span><b>${m.Inicio ? datas.br(m.Inicio) : '—'}</b><span>Prazo</span><b>${m.Prazo ? datas.br(m.Prazo) + (m.Status === 'ativa' && m.diasRestantes !== null ? (m.diasRestantes >= 0 ? ' (faltam ' + m.diasRestantes + ' dias)' : ' (venceu há ' + -m.diasRestantes + ' dias)') : '') : '—'}</b><span>Prioridade</span><b>${esc(m.Prioridade)}</b></div>
+          <div class="kv"><span>Início</span><b>${m.Inicio ? datas.br(m.Inicio) : '—'}</b><span>Prazo</span><b>${m.Prazo ? datas.br(m.Prazo) + (m.Status === 'ativa' && m.diasRestantes != null ? (m.diasRestantes >= 0 ? ' (faltam ' + m.diasRestantes + ' dias)' : ' (venceu há ' + -m.diasRestantes + ' dias)') : '') : '—'}</b><span>Prioridade</span><b>${esc(m.Prioridade)}</b></div>
         </div>
         ${m.Descricao ? `<p style="white-space:pre-wrap;margin:14px 0 0">${esc(m.Descricao)}</p>` : ''}
         ${m.ResultadoEsperado ? `<div class="mini" style="margin-top:12px"><span>Resultado esperado</span><div style="margin-top:4px;white-space:pre-wrap">${esc(m.ResultadoEsperado)}</div></div>` : ''}
@@ -3006,17 +3075,17 @@ const ModMetas = (() => {
         <div class="painel"><h2 style="margin-bottom:8px">Etapas</h2><div id="meEtapas">${etapasHTML(m.etapas)}</div>${m.Indicador !== 'etapas' && m.etapas.length ? '<div class="tiny" style="margin-top:6px">Esta meta é medida de outra forma; as etapas servem de roteiro.</div>' : ''}</div>
         <div class="painel"><h2 style="margin-bottom:8px">Tarefas vinculadas</h2><div class="lista">${m.tarefas.map(t => `<div class="linha-mini"><span class="${t.Status === 'concluida' ? 'muted' : ''}">${t.Status === 'concluida' ? ic('check') + ' ' : ''}${esc(t.Titulo)}</span><span class="tiny">${t.Prazo ? datas.br(t.Prazo).slice(0, 5) : ''}</span></div>`).join('') || '<div class="tiny">Nenhuma. Ao criar uma tarefa, escolha esta meta no campo "Meta".</div>'}</div></div>
       </div>
-      <div class="painel"><h2 style="margin-bottom:8px">Hábitos que sustentam esta meta</h2><div class="lista">${m.habitos.map(h => `<div class="linha-mini"><span>${esc(h.Icone || '')} ${esc(h.Nome)}</span><span>${h.atual ? ic('fogo') + ' ' + pl(h.atual, 'dia', 'dias') + ' · ' : ''}${h.pct30 === null ? '—' : h.pct30 + '% nos últimos 30 dias'}</span></div>`).join('') || '<div class="tiny">Nenhum. Em Hábitos → Editar, escolha esta meta em "Meta vinculada".</div>'}</div></div>`;
+      <div class="painel"><h2 style="margin-bottom:8px">Hábitos que sustentam esta meta</h2><div class="lista">${m.habitos.map(h => `<div class="linha-mini"><span>${esc(h.Icone || '')} ${esc(h.Nome)}</span><span>${h.atual ? ic('fogo') + ' ' + pl(h.atual, 'dia', 'dias') + ' · ' : ''}${h.pct30 == null ? '—' : h.pct30 + '% nos últimos 30 dias'}</span></div>`).join('') || '<div class="tiny">Nenhum. Em Hábitos → Editar, escolha esta meta em "Meta vinculada".</div>'}</div></div>`;
     $m('meEditar').onclick = () => form(m);
     $m('meExcluir').onclick = async () => {
       if (!await confirmar('Excluir meta', `Excluir "${m.Nome}"? Tarefas e hábitos vinculados continuam existindo, só perdem o vínculo.`, 'Excluir')) return;
-      executar(null, () => api('metas.excluir', { ID: m.ID }), 'Meta excluída.').then(() => { st.aberta = null; carregar(true, true); }, () => {});
+      executar(null, () => gravar('metas.excluir', { ID: m.ID }), 'Meta excluída.').then(() => { st.aberta = null; recarregar(); }, () => {});
     };
     if ($m('meRegistrar')) $m('meRegistrar').onclick = e => {
       if (val('meValor') === '') return aviso('Informe o valor.', 'erro');
-      executar(e.target, () => api('metas.registrarValor', { MetaID: m.ID, Valor: val('meValor'), Data: val('meData') })).then(r => { aviso(r.atingiu ? 'Meta atingida! Parabéns.' : 'Valor registrado.', 'ok'); carregar(true, true); }, () => {});
+      executar(e.target, () => gravar('metas.registrarValor', { MetaID: m.ID, Valor: val('meValor'), Data: val('meData') })).then(r => { aviso(r.atingiu ? 'Meta atingida! Parabéns.' : 'Valor registrado.', 'ok'); if ($m('meValor')) $m('meValor').value = ''; recarregar(); }, () => {});
     };
-    ligarEtapas($m('meEtapas'), 'Metas', m.ID, () => carregar(true, true));
+    ligarEtapas($m('meEtapas'), 'Metas', m.ID, gravar, recarregar);
   }
 
   function form(m) {
@@ -3054,7 +3123,7 @@ const ModMetas = (() => {
       if ($m('mfStatus')) dados.Status = val('mfStatus');
       if (!dados.Nome) return aviso('Informe o nome da meta.', 'erro');
       if (m) Object.assign(dados, { ID: m.ID, _versao: m.AtualizadoEm });
-      executar(e.target, () => api('metas.salvar', dados), 'Meta salva.').then(r => { fecharModal(); st.aberta = r.ID; carregar(true, true); }, () => {});
+      executar(e.target, () => gravar('metas.salvar', dados), 'Meta salva.').then(r => { fecharModal(); st.aberta = r.ID; recarregar(); }, () => {});
     };
   }
 
@@ -3067,7 +3136,7 @@ const ModMetas = (() => {
  * CENTRAL DE GESTÃO — Módulo Projetos (tela)
  *******************************************************/
 const ModProjetos = (() => {
-  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, acoesTopo, lerRapido, etapasHTML, ligarEtapas, barraProgresso } = Central;
+  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, datas, acoesTopo, gravadorTela, lerRapido, etapasHTML, ligarEtapas, barraProgresso } = Central;
   const STATUS = { ativo: 'Ativo', pausado: 'Pausado', concluido: 'Concluído', cancelado: 'Cancelado' };
   const ST_TAREFA = { nao_iniciada: '', em_andamento: 'em andamento', aguardando: 'aguardando', concluida: '✓', cancelada: 'cancelada' };
   const st = { d: null, filtro: 'ativo', aberto: null };
@@ -3081,10 +3150,13 @@ const ModProjetos = (() => {
     if ($p('prNovo')) $p('prNovo').onclick = () => { if (!st.d) return aviso('Aguarde os projetos carregarem…'); form(null); };
     if ($p('prVoltar')) $p('prVoltar').onclick = () => { st.aberto = null; topo(); desenhar(); };
   }
+  function mostrar(d) { st.d = d; if (st.aberto && !st.d.projetos.find(x => x.ID === st.aberto)) st.aberto = null; topo(); desenhar(); }
+  const { gravar, recarregar, momento } = gravadorTela('projetos.dados', () => ({}), mostrar, () => carregar(true, true));
   async function carregar(silencioso, soNovo) {
     if (!st.d) raiz.innerHTML = '<div class="carregando">Carregando projetos…</div>';
+    const pedida = momento();
     try {
-      await lerRapido('projetos.dados', {}, d => { st.d = d; if (st.aberto && !st.d.projetos.find(x => x.ID === st.aberto)) st.aberto = null; topo(); desenhar(); }, { soNovo: soNovo });
+      await lerRapido('projetos.dados', {}, d => { if (pedida === momento()) mostrar(d); }, { soNovo: soNovo });
     } catch (e) {
       if (st.d && !document.querySelector('#tela > .carregando')) return aviso(e.message, 'erro'); console.error(e);
       raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="prTentar">Tentar de novo</button></div>`; $p('prTentar').onclick = () => carregar();
@@ -3133,7 +3205,7 @@ const ModProjetos = (() => {
         <div class="grade g2">
           <div>${barraProgresso(p.progresso, p.ritmo)}<div class="tiny" style="margin-top:4px">Progresso ${esc(p.progresso.regra)}</div></div>
           <div class="kv"><span>Responsável</span><b>${esc(p.Responsavel || '—')}</b><span>Início</span><b>${p.Inicio ? datas.br(p.Inicio) : '—'}</b>
-            <span>Prazo</span><b>${p.Prazo ? datas.br(p.Prazo) + (p.Status === 'ativo' && p.diasRestantes !== null ? (p.diasRestantes >= 0 ? ' (faltam ' + p.diasRestantes + ' dias)' : ' (venceu há ' + -p.diasRestantes + ' dias)') : '') : '—'}</b><span>Prioridade</span><b>${esc(p.Prioridade)}</b></div>
+            <span>Prazo</span><b>${p.Prazo ? datas.br(p.Prazo) + (p.Status === 'ativo' && p.diasRestantes != null ? (p.diasRestantes >= 0 ? ' (faltam ' + p.diasRestantes + ' dias)' : ' (venceu há ' + -p.diasRestantes + ' dias)') : '') : '—'}</b><span>Prioridade</span><b>${esc(p.Prioridade)}</b></div>
         </div>
         ${p.Descricao ? `<p style="white-space:pre-wrap;margin:14px 0 0">${esc(p.Descricao)}</p>` : ''}
         ${p.Links ? `<div class="mini" style="margin-top:12px"><span>Links e documentos</span><div style="margin-top:4px;font-size:14px;display:flex;flex-direction:column;gap:4px">${links(p.Links)}</div></div>` : ''}
@@ -3150,11 +3222,11 @@ const ModProjetos = (() => {
     $p('prEditar').onclick = () => form(p);
     $p('prExcluir').onclick = async () => {
       if (!await confirmar('Excluir projeto', `Excluir "${p.Nome}"? Tarefas e compromissos continuam existindo, só perdem o vínculo. As etapas são removidas.`, 'Excluir')) return;
-      executar(null, () => api('projetos.excluir', { ID: p.ID }), 'Projeto excluído.').then(() => { st.aberto = null; carregar(true, true); }, () => {});
+      executar(null, () => gravar('projetos.excluir', { ID: p.ID }), 'Projeto excluído.').then(() => { st.aberto = null; recarregar(); }, () => {});
     };
-    const addTarefa = () => { if (!val('prTarefa')) return $p('prTarefa').focus(); executar($p('prTarefaAdd'), () => api('tarefas.salvar', { Titulo: val('prTarefa'), Prazo: val('prTarefaPrazo'), ProjetoID: p.ID }), 'Tarefa adicionada ao projeto.').then(() => carregar(true, true), () => {}); };
+    const addTarefa = () => { if (!val('prTarefa')) return $p('prTarefa').focus(); executar($p('prTarefaAdd'), () => gravar('tarefas.salvar', { Titulo: val('prTarefa'), Prazo: val('prTarefaPrazo'), ProjetoID: p.ID }), 'Tarefa adicionada ao projeto.').then(() => { if ($p('prTarefa')) $p('prTarefa').value = ''; recarregar(); }, () => {}); };
     $p('prTarefaAdd').onclick = addTarefa; $p('prTarefa').onkeydown = e => { if (e.key === 'Enter') addTarefa(); };
-    ligarEtapas($p('prEtapas'), 'Projetos', p.ID, () => carregar(true, true));
+    ligarEtapas($p('prEtapas'), 'Projetos', p.ID, gravar, recarregar);
   }
 
   function form(p) {
@@ -3181,7 +3253,7 @@ const ModProjetos = (() => {
       const dados = { Nome: val('pfNome'), Responsavel: val('pfResp'), Inicio: val('pfIni'), Prazo: val('pfPrazo'), CategoriaID: val('pfCat'), Prioridade: val('pfPrior'), Status: val('pfStatus'), Descricao: val('pfDesc'), Links: val('pfLinks') };
       if (!dados.Nome) return aviso('Informe o nome do projeto.', 'erro');
       if (p) Object.assign(dados, { ID: p.ID, _versao: p.AtualizadoEm });
-      executar(e.target, () => api('projetos.salvar', dados), 'Projeto salvo.').then(r => { fecharModal(); st.aberto = r.ID; carregar(true, true); }, () => {});
+      executar(e.target, () => gravar('projetos.salvar', dados), 'Projeto salvo.').then(r => { fecharModal(); st.aberto = r.ID; recarregar(); }, () => {});
     };
   }
 
@@ -3356,7 +3428,7 @@ const ModFinancas = (() => {
             ${d.contas.filter(c => c.Ativa).map(c => `<div class="in-item"><span class="fn-ponto" style="background:${esc(c.Cor || 'var(--primary)')}"></span><span class="txt">${esc(c.Nome)}<small class="fn-sub">${TIPO_CONTA[c.Tipo] || ''}${c.IncluirNoTotal ? '' : ' · fora do total'}</small></span><b class="fn-valor ${c.saldo < 0 ? 'negative' : ''}">${R$(c.saldo)}</b></div>`).join('') || '<div class="vazio" style="padding:10px 0">Nenhuma conta.</div>'}</div>
           <div class="in-card"><div class="in-card-cab"><span>Cartões de crédito</span><button data-aba-ir="cartoes">Ver faturas ${ic('dir')}</button></div>
             ${d.cartoes.filter(c => c.Ativo).map(c => { const f = d.mes === d.hoje.slice(0, 7) ? c.faturaAtual : c.faturaMes; return `<div class="in-item" data-ver-cartao="${c.ID}" style="cursor:pointer"><span class="fn-ponto" style="background:${esc(c.Cor || 'var(--primary)')}"></span>
-              <span class="txt">${esc(c.Nome)}<small class="fn-sub">fatura de ${mesNome(f.fatura).split(' ')[0].toLowerCase()} · vence ${datas.br(f.vencimento).slice(0, 5)}${c.disponivel !== null ? ' · disponível ' + R$(c.disponivel) : ''}</small></span>
+              <span class="txt">${esc(c.Nome)}<small class="fn-sub">fatura de ${mesNome(f.fatura).split(' ')[0].toLowerCase()} · vence ${datas.br(f.vencimento).slice(0, 5)}${c.disponivel != null ? ' · disponível ' + R$(c.disponivel) : ''}</small></span>
               <span class="selo ${SIT_FATURA[f.situacao][1]}">${SIT_FATURA[f.situacao][0]}</span><b class="fn-valor">${R$(f.total)}</b></div>`; }).join('') || '<div class="vazio" style="padding:10px 0">Nenhum cartão. <button class="btn fantasma peq" data-acao="novoCartao">+ Cadastrar</button></div>'}</div>
         </div>
         <div class="in-col">
@@ -3370,7 +3442,7 @@ const ModFinancas = (() => {
         </div>
       </div>`;
   }
-  function pctTxt(v) { return v === null || v === undefined || !isFinite(v) ? '—' : (Math.round(v * 10) / 10).toLocaleString('pt-BR') + '%'; }
+  function pctTxt(v) { return v == null || v === undefined || !isFinite(v) ? '—' : (Math.round(v * 10) / 10).toLocaleString('pt-BR') + '%'; }
   /** Projeção: quanto vai entrar e sair em cada um dos próximos meses (lista visível também no celular). */
   function proximosCard(lista, titulo) {
     if (!lista || !lista.length) return '';
@@ -3387,7 +3459,7 @@ const ModFinancas = (() => {
     return `<div class="in-prog"><div class="in-prog-top"><b style="font-weight:600"><span class="fn-ponto" style="display:inline-block;margin-right:7px;background:${esc(c.Cor || 'var(--muted)')}"></span>${esc(c.Nome)}</b>
       <span class="${estourou ? 'negative' : ''}">${R$(c.valor)}${c.limite ? ' de ' + R$(c.limite) : ''}</span></div>
       ${c.limite ? `<div class="barra"><span class="${estourou ? 'no' : 'ok'}" style="width:${Math.min(100, pct)}%"></span></div>` : ''}
-      ${c.valor > 0 && (c.pctDespesa !== null || c.pctReceita !== null) ? `<div class="tiny" style="margin-top:3px">${c.pctDespesa !== null && c.pctDespesa !== undefined ? '<b>' + pctTxt(c.pctDespesa) + '</b> das despesas' : ''}${c.pctReceita !== null && c.pctReceita !== undefined ? ' · <b>' + pctTxt(c.pctReceita) + '</b> da receita' : ''}</div>` : ''}</div>`;
+      ${c.valor > 0 && (c.pctDespesa != null || c.pctReceita != null) ? `<div class="tiny" style="margin-top:3px">${c.pctDespesa != null && c.pctDespesa !== undefined ? '<b>' + pctTxt(c.pctDespesa) + '</b> das despesas' : ''}${c.pctReceita != null && c.pctReceita !== undefined ? ' · <b>' + pctTxt(c.pctReceita) + '</b> da receita' : ''}</div>` : ''}</div>`;
   }
 
   /* ---------- Lançamentos ---------- */
@@ -3522,7 +3594,7 @@ const ModFinancas = (() => {
     raiz.querySelectorAll('[data-novafixa]').forEach(b => b.onclick = () => novaFixa(b.dataset.novafixa));
     raiz.querySelectorAll('[data-lim]').forEach(inp => inp.onchange = () => {
       const v = inp.value.trim() ? lerValor(inp.value) : 0;
-      if (v === null || v < 0) return aviso('Valor inválido.', 'erro');
+      if (v == null || v < 0) return aviso('Valor inválido.', 'erro');
       executar(null, () => gravar('fin.orcamentoSalvar', { CategoriaID: inp.dataset.lim, Limite: v }), v ? 'Limite salvo.' : 'Limite removido.').then(recarregar, () => {});
     });
     raiz.querySelectorAll('[data-cattipo]').forEach(b => b.onclick = () => { st.catTipo = b.dataset.cattipo; desenhar(); });
@@ -3724,7 +3796,7 @@ const ModFinancas = (() => {
     $f('fcSalvar').onclick = e => {
       const saldo = val('fcSaldo') ? lerValor(val('fcSaldo')) : 0;
       if (!val('fcNome')) return aviso('Informe o nome da conta.', 'erro');
-      if (saldo === null) return aviso('Saldo inválido.', 'erro');
+      if (saldo == null) return aviso('Saldo inválido.', 'erro');
       const dados = { Nome: val('fcNome'), Tipo: val('fcTipo'), SaldoInicial: saldo, Cor: val('fcCor'), IncluirNoTotal: $f('fcTotal').checked };
       if (c) Object.assign(dados, { ID: c.ID, _versao: c.AtualizadoEm, Ativa: $f('fcAtiva').checked });
       executar(e.target, () => gravar('fin.contaSalvar', dados), 'Conta salva.').then(() => { fecharModal(); recarregar(); }, () => {});
@@ -3904,14 +3976,14 @@ const ModFinancas = (() => {
     const graf = a.meses.map(m => `<div class="fa-col ${m.futuro ? 'futuro' : ''}" title="${mesCurto(m.mes)}: receitas ${R$(m.receitas)} · despesas ${R$(m.despesas)}${m.futuro ? ' (previsto)' : ''}">
         <div class="fa-barras"><i class="r" style="height:${Math.round(m.receitas / maxV * 100)}%"></i><i class="d ${a.maisGastou && a.maisGastou.mes === m.mes ? 'max' : ''}" style="height:${Math.round(m.despesas / maxV * 100)}%"></i></div>
         <span>${mesCurto(m.mes)}</span><small class="${m.economia >= 0 ? 'positive' : 'negative'}">${m.receitas || m.despesas ? (m.economia >= 0 ? '+' : '−') + num(Math.abs(m.economia) / 1000, 1) + 'k' : ''}</small></div>`).join('');
-    const saldos = a.meses.filter(m => m.saldoFim !== null && m.temDados), maxS = Math.max(1, ...saldos.map(m => Math.abs(m.saldoFim)));
-    const comp = (c) => c.anterior === null ? '' : (() => { const dif = c.anterior ? Math.round((c.total - c.anterior) / c.anterior * 100) : null; return dif === null ? '' : `<span class="${dif > 0 ? 'negative' : 'positive'}" title="Ano anterior: ${R$(c.anterior)}">${dif > 0 ? '▲' : '▼'} ${Math.abs(dif)}%</span>`; })();
+    const saldos = a.meses.filter(m => m.saldoFim != null && m.temDados), maxS = Math.max(1, ...saldos.map(m => Math.abs(m.saldoFim)));
+    const comp = (c) => c.anterior == null ? '' : (() => { const dif = c.anterior ? Math.round((c.total - c.anterior) / c.anterior * 100) : null; return dif == null ? '' : `<span class="${dif > 0 ? 'negative' : 'positive'}" title="Ano anterior: ${R$(c.anterior)}">${dif > 0 ? '▲' : '▼'} ${Math.abs(dif)}%</span>`; })();
     const maxCat = Math.max(1, ...a.categorias.map(c => c.total));
     return nav + `<div class="grade g4">
         <div class="stat fin-stat"><div class="rot">Receitas no ano</div><div class="val positive">${R$(t.receitas)}</div><div class="dica">${t.mesesComDados} mês(es) com lançamentos</div></div>
         <div class="stat fin-stat"><div class="rot">Despesas no ano</div><div class="val negative">${R$(t.despesas)}</div><div class="dica">média de ${R$(t.mediaGasto)} por mês</div></div>
         <div class="stat fin-stat"><div class="rot">Economizou</div><div class="val ${t.economia >= 0 ? 'dinheiro' : 'negative'}">${R$(t.economia)}</div><div class="dica">receitas − despesas</div></div>
-        <div class="stat fin-stat"><div class="rot">Taxa de economia</div><div class="val">${t.taxa === null ? '—' : t.taxa + '%'}</div><div class="dica">do que entrou, quanto sobrou</div></div>
+        <div class="stat fin-stat"><div class="rot">Taxa de economia</div><div class="val">${t.taxa == null ? '—' : t.taxa + '%'}</div><div class="dica">do que entrou, quanto sobrou</div></div>
       </div>
       <div class="in-grade" style="margin-top:14px">
         <div class="in-col">
@@ -3920,7 +3992,7 @@ const ModFinancas = (() => {
             <div class="tiny" style="margin-top:8px">${a.maisGastou ? 'Mais gastou: <b class="negative">' + mesCurto(a.maisGastou.mes) + ' (' + R$(a.maisGastou.valor) + ')</b>' : ''}${a.maisEconomizou ? ' · mais economizou: <b class="positive">' + mesCurto(a.maisEconomizou.mes) + ' (' + R$(a.maisEconomizou.valor) + ')</b>' : ''}${a.meses.some(m => m.futuro) ? ' · meses claros = previsto (fixas, pendências e parcelas)' : ''}</div></div>
           <div class="in-card"><div class="in-card-cab"><span>Onde mais gastou</span><span>${a.categoriasComPrevisto ? 'inclui o previsto dos meses futuros' : 'toque para ver as subcategorias'}</span></div>
             ${a.categorias.map(c => `<div class="fa-cat" data-anocat="${c.ID}"><div class="in-prog-top"><b style="font-weight:600"><span class="fn-ponto" style="display:inline-block;margin-right:7px;background:${esc(c.Cor || 'var(--muted)')}"></span>${esc(c.Nome)}</b>
-                <span>${R$(c.total)} · ${c.pct}% das despesas${c.pctReceita !== null && c.pctReceita !== undefined ? ' · ' + c.pctReceita + '% da receita' : ''} ${comp(c)}</span></div>
+                <span>${R$(c.total)} · ${c.pct}% das despesas${c.pctReceita != null && c.pctReceita !== undefined ? ' · ' + c.pctReceita + '% da receita' : ''} ${comp(c)}</span></div>
                 <div class="barra" style="margin-top:5px;height:6px"><span class="ok" style="width:${Math.round(c.total / maxCat * 100)}%;background:${esc(c.Cor || 'var(--primary)')}"></span></div>
                 ${st.catAberta === c.ID ? `<div class="fa-subs">${c.subs.map(sb => `<div class="linha-mini"><span>${esc(sb.Nome)}</span><b>${R$(sb.total)}</b></div>`).join('') || '<div class="tiny">Sem subcategorias.</div>'}<div class="tiny" style="margin-top:4px">média de ${R$(c.media)} por mês</div></div>` : ''}</div>`).join('') || '<div class="vazio" style="padding:10px 0">Sem despesas neste ano ainda.</div>'}</div>
         </div>
@@ -3944,7 +4016,7 @@ const ModFinancas = (() => {
   /* ---------- Reserva de emergência ---------- */
   function reservaMini(r) {
     return `<div class="in-card" data-aba-ir="reserva" style="cursor:pointer"><div class="in-card-cab"><span>Reserva de emergência</span><span class="selo ${r.completa ? 'ok' : r.recompor ? 'aviso' : ''}">${r.completa ? 'Completa' : r.recompor ? 'Recompor' : r.pct + '%'}</span></div>
-      <div class="in-prog-top"><b class="dinheiro" style="font-size:16px">${R$(r.saldo)}</b><span>de ${R$(r.meta)}${r.mesesCobertos !== null ? ' · cobre ' + num(r.mesesCobertos, 1) + ' meses' : ''}</span></div>
+      <div class="in-prog-top"><b class="dinheiro" style="font-size:16px">${R$(r.saldo)}</b><span>de ${R$(r.meta)}${r.mesesCobertos != null ? ' · cobre ' + num(r.mesesCobertos, 1) + ' meses' : ''}</span></div>
       <div class="barra" style="margin-top:6px"><span style="width:${r.pct || 0}%;background:var(--brass)"></span></div></div>`;
   }
   function telaReserva() {
@@ -3959,7 +4031,7 @@ const ModFinancas = (() => {
           <div class="linha-mini"><span>Progresso</span><b>${r.pct}%</b></div>
           <div class="linha-mini"><span>Falta</span><b>${r.falta ? R$(r.falta) : '—'}</b></div>
           <div class="linha-mini"><span>Custo de vida (média mensal)</span><b>${R$(r.custoMensal)}</b></div>
-          <div class="linha-mini"><span>A reserva cobre</span><b>${r.mesesCobertos !== null ? num(r.mesesCobertos, 1) + ' meses' : '—'}</b></div>
+          <div class="linha-mini"><span>A reserva cobre</span><b>${r.mesesCobertos != null ? num(r.mesesCobertos, 1) + ' meses' : '—'}</b></div>
           <div class="linha-mini"><span>Guardada em</span><b>${r.contas.map(c => esc(c.Nome)).join(', ')}</b></div>
           ${r.completa && ult ? `<div class="fn-pix-box" style="margin-top:12px">${ic('trofeu')} <b>Reserva completa em ${datas.br(ult.data)}</b> com ${R$(ult.valor)}.</div>` : ''}
           ${r.recompor ? `<div class="fn-pix-box" style="margin-top:12px;border-left-color:var(--amber)">Você usou parte da reserva. Faltam <b>${R$(r.falta)}</b> para recompor.</div>` : ''}
@@ -4036,7 +4108,7 @@ const ModFinancas = (() => {
  * Termina com 3 perguntas: o que deu certo, o que melhorar e o foco da próxima semana.
  *******************************************************/
 const ModRevisao = (() => {
-  const { api, aviso, executar, esc, datas, dinheiro, num, acoesTopo, lerRapido, ir } = Central;
+  const { aviso, executar, esc, datas, dinheiro, num, acoesTopo, gravadorTela, lerRapido, ir } = Central;
   const st = { semana: null, d: null };
   let raiz = null;
   const $r = id => document.getElementById(id);
@@ -4049,9 +4121,12 @@ const ModRevisao = (() => {
     carregar();
   }
   function mudar(dias) { const base = st.d ? st.d.semana : datas.hojeLocal(); st.semana = datas.somar(base, dias); st.d = null; carregar(); }
+  const pedido = () => st.semana ? { semana: st.semana } : {};
+  const { gravar, recarregar, momento } = gravadorTela('revisao.semana', pedido, d => { st.d = d; desenhar(); }, () => carregar(true));
   async function carregar(soNovo) {
+    const pedida = momento();
     if (!st.d) raiz.innerHTML = '<div class="carregando">Montando a semana…</div>';
-    try { await lerRapido('revisao.semana', st.semana ? { semana: st.semana } : {}, d => { st.d = d; desenhar(); }, { soNovo }); }
+    try { await lerRapido('revisao.semana', pedido(), d => { if (pedida === momento()) { st.d = d; desenhar(); } }, { soNovo }); }
     catch (e) { raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}</div>`; }
   }
 
@@ -4066,9 +4141,9 @@ const ModRevisao = (() => {
 
       <div class="grade g4">
         <div class="stat"><div class="rot">Tarefas concluídas</div><div class="val">${t.concluidas.length}</div><div class="dica">${t.concluidas.length ? t.noPrazo + ' no prazo' : 'nenhuma ainda'} · ${pl(t.atrasadas.length, 'atrasada', 'atrasadas')} agora</div></div>
-        <div class="stat"><div class="rot">Hábitos</div><div class="val">${h.pct === null ? '—' : h.pct + '%'}</div><div class="dica">${h.feitos} de ${h.previstos} previstos</div></div>
+        <div class="stat"><div class="rot">Hábitos</div><div class="val">${h.pct == null ? '—' : h.pct + '%'}</div><div class="dica">${h.feitos} de ${h.previstos} previstos</div></div>
         <div class="stat"><div class="rot">Trading</div><div class="val" style="font-size:${moedas.length > 1 ? 16 : 20}px">${moedas.length ? moedas.map(m => `<span class="${d.trading[m].liquido >= 0 ? 'positive' : 'negative'}">${dinheiro(d.trading[m].liquido, m)}</span>`).join('<br>') : '—'}</div>
-          <div class="dica">${d.diario.n} op.${d.diario.mediaR !== null ? ' · ' + (d.diario.mediaR > 0 ? '+' : '') + num(d.diario.mediaR, 2) + 'R médio' : ''}${d.diario.planoPct !== null ? ' · plano ' + d.diario.planoPct + '%' : ''}</div></div>
+          <div class="dica">${d.diario.n} op.${d.diario.mediaR != null ? ' · ' + (d.diario.mediaR > 0 ? '+' : '') + num(d.diario.mediaR, 2) + 'R médio' : ''}${d.diario.planoPct != null ? ' · plano ' + d.diario.planoPct + '%' : ''}</div></div>
         <div class="stat fin-stat"><div class="rot">Finanças</div><div class="val ${d.financas && d.financas.receitas - d.financas.despesas < 0 ? 'negative' : 'dinheiro'}" style="font-size:20px">${d.financas ? R$(d.financas.receitas - d.financas.despesas) : '—'}</div>
           <div class="dica">${d.financas ? 'entrou ' + R$(d.financas.receitas) + ' · saiu ' + R$(d.financas.despesas) : 'cadastre suas contas em Finanças'}</div></div>
       </div>
@@ -4078,7 +4153,7 @@ const ModRevisao = (() => {
           <div class="lista">${t.concluidas.slice(0, 12).map(x => `<div class="linha" style="padding:7px 2px"><span class="positive">${ic('check')}</span><div class="linha-main">${esc(x.Titulo)}</div>${x.noPrazo ? '' : '<span class="tiny negative">fora do prazo</span>'}</div>`).join('') || '<div class="vazio">Nenhuma tarefa concluída nesta semana.</div>'}</div>
           ${t.atrasadas.length ? `<div class="tiny negative" style="margin-top:8px">Atrasadas agora: ${t.atrasadas.slice(0, 5).map(x => esc(x.Titulo)).join(', ')}${t.atrasadas.length > 5 ? '…' : ''}</div>` : ''}</div>
         <div class="painel"><div class="painel-cab"><h2>Hábitos</h2><button class="btn fantasma" data-ir="habitos">Hábitos ${ic('dir')}</button></div>
-          ${h.porHabito.map(x => `<div style="margin-bottom:10px"><div class="in-prog-top"><b style="font-weight:600">${esc(x.Icone || '')} ${esc(x.Nome)}</b><span>${x.feitos}/${x.previstos}${x.pct !== null ? ' · ' + x.pct + '%' : ''}</span></div>
+          ${h.porHabito.map(x => `<div style="margin-bottom:10px"><div class="in-prog-top"><b style="font-weight:600">${esc(x.Icone || '')} ${esc(x.Nome)}</b><span>${x.feitos}/${x.previstos}${x.pct != null ? ' · ' + x.pct + '%' : ''}</span></div>
             <div class="barra" style="margin-top:5px"><span class="ok" style="width:${x.pct || 0}%"></span></div></div>`).join('') || '<div class="vazio">Sem hábitos previstos nesta semana.</div>'}</div>
       </div>
 
@@ -4092,7 +4167,7 @@ const ModRevisao = (() => {
       </div>
 
       ${d.metas && d.metas.length ? `<div class="painel"><div class="painel-cab"><h2>Metas</h2><button class="btn fantasma" data-ir="metas">Metas ${ic('dir')}</button></div>
-        ${d.metas.slice(0, 6).map(m => `<div style="margin-bottom:10px"><div class="in-prog-top"><b style="font-weight:600">${esc(m.Nome)}</b><span>${m.progresso.pct === null ? '—' : m.progresso.pct + '%'}</span></div><div class="barra" style="margin-top:5px"><span class="ok" style="width:${m.progresso.pct || 0}%"></span></div></div>`).join('')}</div>` : ''}
+        ${d.metas.slice(0, 6).map(m => `<div style="margin-bottom:10px"><div class="in-prog-top"><b style="font-weight:600">${esc(m.Nome)}</b><span>${m.progresso.pct == null ? '—' : m.progresso.pct + '%'}</span></div><div class="barra" style="margin-top:5px"><span class="ok" style="width:${m.progresso.pct || 0}%"></span></div></div>`).join('')}</div>` : ''}
 
       <div class="painel"><h2 style="margin-bottom:12px">Suas anotações da semana</h2>
         <div class="form">
@@ -4106,8 +4181,8 @@ const ModRevisao = (() => {
     raiz.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => ir(b.dataset.ir));
     let nota = rv.Nota || '';
     raiz.querySelectorAll('[data-nota]').forEach(b => b.onclick = () => { nota = Number(b.dataset.nota); raiz.querySelectorAll('[data-nota]').forEach(x => x.classList.toggle('ativo', x === b)); });
-    $r('rvSalvar').onclick = e => executar(e.target, () => api('revisao.salvar', { Semana: d.semana, Vitorias: $r('rvVit').value, Melhorar: $r('rvMel').value, Foco: $r('rvFoco').value, Nota: nota, _versao: d.revisao ? d.revisao.AtualizadoEm : undefined }), 'Revisão salva. Boa semana!')
-      .then(() => carregar(true), () => {});
+    $r('rvSalvar').onclick = e => executar(e.target, () => gravar('revisao.salvar', { Semana: d.semana, Vitorias: $r('rvVit').value, Melhorar: $r('rvMel').value, Foco: $r('rvFoco').value, Nota: nota, _versao: d.revisao ? d.revisao.AtualizadoEm : undefined }), 'Revisão salva. Boa semana!')
+      .then(recarregar, () => {});
   }
   return { render };
 })();
@@ -4119,7 +4194,7 @@ const ModRevisao = (() => {
  * Categorias, listas do trading, backup e estado do sistema.
  *******************************************************/
 const ModConfig = (() => {
-  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc } = Central;
+  const { api, aviso, abrirModal, fecharModal, confirmar, executar, esc, gravadorTela } = Central;
   const MODULOS_CAT = [['agenda', 'Agenda'], ['tarefas', 'Tarefas'], ['habitos', 'Hábitos'], ['metas', 'Metas'], ['projetos', 'Projetos']];
   const TIPOS_OP = [['CORRETORA', 'Corretoras'], ['CONTA', 'Tipos de conta'], ['ATIVO', 'Ativos']];
   const FORMULAS = { pontos: '(saída − entrada) × multiplicador × lote', div_saida: '(saída − entrada) × multiplicador × lote ÷ saída' };
@@ -4138,19 +4213,22 @@ const ModConfig = (() => {
     trocar(st.aba);
   }
 
+  /** A pessoa ainda está nesta aba de Configurações? Resposta atrasada não desenha em outro lugar. */
+  const naAba = aba => Central.estado.atual === 'config' && st.aba === aba && !!document.getElementById('cfgCorpo');
   function trocar(aba) {
     st.aba = aba;
     raiz.querySelectorAll('[data-aba]').forEach(b => b.classList.toggle('ativo', b.dataset.aba === aba));
     const corpo = document.getElementById('cfgCorpo');
     corpo.innerHTML = '<div class="carregando">Carregando…</div>';
     ({ categorias: carregarCategorias, trading: carregarOpcoes, backup: carregarBackup, sistema: carregarSistema })[aba]()
-      .catch(e => { corpo.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)} <br><br><button class="btn sec peq" id="cfgTentar">Tentar de novo</button></div>`; document.getElementById('cfgTentar').onclick = () => trocar(aba); });
+      .catch(e => { if (!naAba(aba)) return; corpo.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)} <br><br><button class="btn sec peq" id="cfgTentar">Tentar de novo</button></div>`; document.getElementById('cfgTentar').onclick = () => trocar(aba); });
   }
 
   /* ================= Categorias ================= */
+  const gravaCat = gravadorTela('categorias.listar', () => ({}), l => { st.categorias = l; if (st.aba === 'categorias') desenharCategorias(); }, () => { if (st.aba === 'categorias') trocar('categorias'); });
   async function carregarCategorias() {
     st.categorias = await api('categorias.listar');
-    desenharCategorias();
+    if (naAba('categorias')) desenharCategorias();
   }
 
   function desenharCategorias() {
@@ -4178,12 +4256,12 @@ const ModConfig = (() => {
     corpo.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => formCategoria(st.categorias.find(c => c.ID === b.dataset.edit)));
     corpo.querySelectorAll('[data-ativo]').forEach(b => b.onclick = () => {
       const c = st.categorias.find(x => x.ID === b.dataset.ativo);
-      executar(b, () => api('categorias.salvar', { ID: c.ID, Ativo: !c.Ativo, _versao: c.AtualizadoEm }), c.Ativo ? 'Categoria desativada.' : 'Categoria ativada.').then(carregarCategorias, () => {});
+      executar(b, () => gravaCat.gravar('categorias.salvar', { ID: c.ID, Ativo: !c.Ativo, _versao: c.AtualizadoEm }), c.Ativo ? 'Categoria desativada.' : 'Categoria ativada.').then(gravaCat.recarregar, () => {});
     });
     corpo.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
       const c = st.categorias.find(x => x.ID === b.dataset.del);
       if (!await confirmar('Excluir categoria', `Excluir "${c.Nome}"? Ela deixará de aparecer no sistema.`, 'Excluir')) return;
-      executar(b, () => api('categorias.excluir', { ID: c.ID }), 'Categoria excluída.').then(carregarCategorias, () => {});
+      executar(b, () => gravaCat.gravar('categorias.excluir', { ID: c.ID }), 'Categoria excluída.').then(gravaCat.recarregar, () => {});
     });
   }
 
@@ -4204,14 +4282,15 @@ const ModConfig = (() => {
       const dados = { Nome: val('fcNome'), Modulo: val('fcMod'), Cor: val('fcCor'), Ordem: val('fcOrdem') };
       if (!dados.Nome) return aviso('Informe o nome da categoria.', 'erro');
       if (c) Object.assign(dados, { ID: c.ID, _versao: c.AtualizadoEm });
-      executar(e.target, () => api('categorias.salvar', dados), 'Categoria salva.').then(() => { fecharModal(); st.modulo = dados.Modulo; carregarCategorias(); }, () => {});
+      executar(e.target, () => gravaCat.gravar('categorias.salvar', dados), 'Categoria salva.').then(() => { fecharModal(); st.modulo = dados.Modulo; gravaCat.recarregar(); }, () => {});
     };
   }
 
   /* ================= Listas do trading ================= */
+  const gravaOp = gravadorTela('opcoes.listar', () => ({}), l => { st.opcoes = l; if (st.aba === 'trading') desenharOpcoes(); }, () => { if (st.aba === 'trading') trocar('trading'); });
   async function carregarOpcoes() {
     st.opcoes = await api('opcoes.listar');
-    desenharOpcoes();
+    if (naAba('trading')) desenharOpcoes();
   }
 
   function desenharOpcoes() {
@@ -4231,7 +4310,7 @@ const ModConfig = (() => {
     corpo.querySelectorAll('[data-delop]').forEach(b => b.onclick = async () => {
       const o = st.opcoes.find(x => x.ID === b.dataset.delop);
       if (!await confirmar('Excluir item', `Excluir "${o.Valor}" da lista? Operações já registradas não são alteradas.`, 'Excluir')) return;
-      executar(b, () => api('opcoes.excluir', { ID: o.ID }), 'Item excluído.').then(carregarOpcoes, () => {});
+      executar(b, () => gravaOp.gravar('opcoes.excluir', { ID: o.ID }), 'Item excluído.').then(gravaOp.recarregar, () => {});
     });
   }
 
@@ -4257,13 +4336,14 @@ const ModConfig = (() => {
       if (!dados.Valor) return aviso('Preencha o nome.', 'erro');
       if (ativo) Object.assign(dados, { Moeda: val('foMoeda'), Multiplicador: val('foMult'), Formula: val('foForm') });
       if (o) Object.assign(dados, { ID: o.ID, _versao: o.AtualizadoEm });
-      executar(e.target, () => api('opcoes.salvar', dados), 'Lista atualizada.').then(() => { fecharModal(); carregarOpcoes(); }, () => {});
+      executar(e.target, () => gravaOp.gravar('opcoes.salvar', dados), 'Lista atualizada.').then(() => { fecharModal(); gravaOp.recarregar(); }, () => {});
     };
   }
 
   /* ================= Backup ================= */
   async function carregarBackup() {
     const [estado, backups] = await Promise.all([api('sistema.estado'), api('backup.listar')]);
+    if (!naAba('backup')) return;
     const corpo = document.getElementById('cfgCorpo');
     corpo.innerHTML = `<div class="painel"><div class="painel-cab"><div><h2>Backup</h2>
         <div class="tiny">Cria uma cópia completa da planilha (com o código) na pasta "Central de Gestão — Backups" do seu Google Drive.</div></div>
@@ -4281,6 +4361,7 @@ const ModConfig = (() => {
   /* ================= Sistema ================= */
   async function carregarSistema() {
     const s = await api('sistema.estado');
+    if (!naAba('sistema')) return;
     const corpo = document.getElementById('cfgCorpo');
     const versaoOk = s.versaoInstalada === s.versao;
     corpo.innerHTML = `<div class="painel"><h2 style="margin-bottom:12px">Sistema</h2><div class="kv">
