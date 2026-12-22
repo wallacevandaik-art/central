@@ -808,8 +808,9 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.4.3';
+  const VERSAO_TELA = '1.4.4';
   const NOVIDADES = [
+    'Tarefas: dá para concluir várias seguidas. A tarefa concluída fica riscada no lugar, e a lista não sobe mais embaixo do dedo (o que fazia marcar a tarefa errada).',
     'Salvar e excluir ficou mais rápido também em Agenda, Tarefas, Metas, Projetos, Hábitos, Trading, Revisão e Configurações.',
     'Correções: a tela não troca mais de conteúdo ao mudar de módulo rápido, porcentagem sem valor aparece como um traço, e hábito excluído que nunca foi marcado saiu da Revisão e dos Relatórios.',
     'Finanças: salvar, pagar e excluir ficou mais rápido, com uma ida ao servidor em vez de duas.',
@@ -893,6 +894,16 @@ const Central = (() => {
    *  - Se a tela não veio ou se o período mudou, recarregar() busca do servidor. Se gravações se cruzaram, confere por trás.
    *  - momento() muda a cada tela mostrada: uma leitura pedida antes disso não deve voltar a tela para trás.
    */
+  /**
+   * Concluir/reabrir tarefas (v1.4.4): gravações com a mesma chave vão uma de cada vez, na ordem dos toques.
+   * As que se repetem usam uma chave só: cada uma cria a próxima no servidor, e duas ao mesmo tempo poderiam ocupar a mesma linha.
+   */
+  const filasTarefa = {};
+  function naFilaTarefa(t, fn) {
+    const chave = t.Repetir ? 'repetidas' : t.ID, p = (filasTarefa[chave] || Promise.resolve()).then(fn, fn);
+    filasTarefa[chave] = p.catch(() => {});
+    return p;
+  }
   function gravadorTela(telaAcao, telaArgs, mostrar, buscar) {
     let gravando = 0, cruzou = false, adiada = false, recebida = null, vez = 0, modulo = null;
     async function gravar(acao, dados) {
@@ -1194,7 +1205,7 @@ const Central = (() => {
       <small>${esc(i.rotulo)}</small></div>`; }).join('')}</div>`;
   }
 
-  return { iniciar, ir, api, aviso, abrirModal, fecharModal, confirmar, executar, esc, $, estado, datas, dinheiro, minutos, acoesTopo, NOMES_MES, num, etapasHTML, ligarEtapas, barraProgresso, barras, colunas, apiTela, gravadorTela, lerRapido, guardar, digitando, gravarOuGuardar, lerFila, VERSAO_TELA, NOVIDADES };
+  return { naFilaTarefa, iniciar, ir, api, aviso, abrirModal, fecharModal, confirmar, executar, esc, $, estado, datas, dinheiro, minutos, acoesTopo, NOMES_MES, num, etapasHTML, ligarEtapas, barraProgresso, barras, colunas, apiTela, gravadorTela, lerRapido, guardar, digitando, gravarOuGuardar, lerFila, VERSAO_TELA, NOVIDADES };
 })();
 </script>
 
@@ -1212,6 +1223,42 @@ const ModInicio = (() => {
   // Marcações feitas aqui que a resposta do servidor ainda não mostra (v1.4.1): ver ModHabitos.
   let tick = 0, dT = 0, confirmadas = [];
   const emVoo = new Map();   // id -> { id, dia, status, t }
+  /* Tarefas em foco (v1.4.4): concluída fica riscada no lugar e a lista não anda enquanto a pessoa está tocando. */
+  let focoFixo = null, ultimoToque = 0, calma = null;
+  const marcasT = new Map();   // id -> { concluir, voo, t }
+  const feitaT = id => { const m = marcasT.get(id); return !!(m && m.concluir); };
+  function focoLista() {
+    if (!focoFixo) return d.tarefas.foco.filter(t => !feitaT(t.ID));
+    const fixas = new Set(focoFixo.map(t => t.ID));
+    return focoFixo.concat(d.tarefas.foco.filter(t => !fixas.has(t.ID)));
+  }
+  const pintarTarefa = (b, feita) => {
+    b.classList.toggle('feito', feita); b.title = feita ? 'Reabrir' : 'Concluir'; b.setAttribute('aria-label', b.title);
+    const n = b.parentNode.querySelector('.linha-main b'); n.classList.toggle('muted', feita); n.style.textDecoration = feita ? 'line-through' : '';
+  };
+  /** Redesenha só depois de 1,5 s sem toques, para nada mudar de lugar no meio de uma sequência. */
+  function desenharComCalma() {
+    clearTimeout(calma);
+    const falta = 1500 - (Date.now() - ultimoToque);
+    if (falta > 0) { calma = setTimeout(desenharComCalma, falta); return; }
+    if (raiz && raiz.isConnected && Central.estado.atual === 'inicio') desenhar();
+  }
+  async function marcarTarefa(b) {
+    const id = b.dataset.concluir, lista = focoLista(), t = lista.find(x => x.ID === id);
+    if (!t) return;
+    const m = { concluir: !feitaT(id), voo: true, t: 0 };
+    ultimoToque = Date.now();
+    if (!focoFixo) focoFixo = lista;
+    marcasT.set(id, m); pintarTarefa(b, m.concluir);
+    try {
+      let t0 = 0;
+      const r = await Central.naFilaTarefa(t, () => { t0 = ++tick; return apiTela('tarefas.concluir', { ID: id, concluida: m.concluir }, 'inicio.resumo', {}); });
+      m.voo = false; m.t = ++tick;
+      aviso(m.concluir ? 'Tarefa concluída.' : 'Tarefa reaberta.', 'ok');
+      if (r.tela) aplicar(r.tela, t0);
+    } catch (e) { if (marcasT.get(id) === m) marcasT.delete(id); aviso(e.message, 'erro'); }
+    desenharComCalma();
+  }
   function sobreporHabitos(x, t0) {
     t0 = t0 || 0;
     const f = Central.lerFila().filter(it => (it.acao === 'habitos.marcar' || it.acao === 'habitos.tempo') && x && x.habitos && it.dados.Data === x.hoje);
@@ -1224,10 +1271,10 @@ const ModInicio = (() => {
     return q;
   }
   function render(el) {
-    raiz = el;
+    raiz = el; focoFixo = null; clearTimeout(calma);
     acoesTopo(`<button class="btn sec icone" id="inAtualizar" title="Atualizar" aria-label="Atualizar">${ic('atualizar')}</button><span class="in-add"><button class="btn" id="inNovo">${ic('add')} Adicionar</button><div class="in-add-menu hide" id="inMenu">
       <button data-ir="habitos">${ic('habitos')} Marcar hábitos</button><button data-ir="tarefas">${ic('tarefas')} Tarefa</button><button data-ir="agenda">${ic('agenda')} Compromisso</button><button data-ir="financas">${ic('financas')} Lançamento</button><button data-ir="trading">${ic('trading')} Operação</button><button data-ir="revisao" id="inMenuRevisao" class="hide">${ic('revisao')} Revisão da semana</button></div></span>`);
-    $i('inAtualizar').onclick = () => carregar(true, true);
+    $i('inAtualizar').onclick = () => { focoFixo = null; carregar(true, true); };
     $i('inNovo').onclick = e => { e.stopPropagation(); $i('inMenu').classList.toggle('hide'); };
     document.querySelectorAll('#inMenu [data-ir]').forEach(b => b.onclick = () => { $i('inMenu').classList.add('hide'); ir(b.dataset.ir); });
     document.addEventListener('click', fecharMenu);
@@ -1236,7 +1283,7 @@ const ModInicio = (() => {
   function fecharMenu() { const m = $i('inMenu'); if (m) m.classList.add('hide'); else document.removeEventListener('click', fecharMenu); }
   async function carregar(silencioso, soNovo) {
     if (!d) raiz.innerHTML = '<div class="carregando">Montando o seu dia…</div>';
-    try { const t0 = ++tick; await lerRapido('inicio.resumo', {}, (x, doAparelho) => { aplicar(x, doAparelho ? 0 : t0); desenhar(); }, { soNovo: soNovo }); }
+    try { const t0 = ++tick; await lerRapido('inicio.resumo', {}, (x, doAparelho) => { if (!doAparelho) marcasT.forEach((m, id) => { if (!m.voo && m.t < t0) marcasT.delete(id); }); aplicar(x, doAparelho ? 0 : t0); if (doAparelho) desenhar(); else desenharComCalma(); }, { soNovo: soNovo }); }
     catch (e) { if (d) return aviso(e.message, 'erro'); raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="inTentar">Tentar de novo</button></div>`; $i('inTentar').onclick = () => carregar(); }
   }
 
@@ -1281,7 +1328,7 @@ const ModInicio = (() => {
           <div class="lista">${d.agenda.hoje.map(e => `<div class="linha"><span class="ag-hora in-ag-hora">${e.DiaInteiro ? 'Dia inteiro' : esc(e.HoraInicio + '–' + e.HoraFim)}</span><div class="linha-main"><b>${esc(e.Titulo)}</b>${e.Local ? `<div class="tiny">${ic('local')} ${esc(e.Local)}</div>` : ''}</div></div>`).join('') || `<div class="vazio">Nada marcado para hoje.${d.agenda.conectado ? '' : '<br>Google Agenda desconectado.'}</div>`}</div>
           ${d.agenda.hoje.length ? `<div class="tiny" style="margin-top:8px">${pl(d.agenda.proximos7, 'compromisso', 'compromissos')} nos próximos 7 dias${d.agenda.conectado ? '' : ' · Google Agenda desconectado'}</div>` : ''}</div>
         <div class="painel"><div class="painel-cab"><h2>Tarefas em foco</h2><button class="btn fantasma no-print" data-ir="tarefas">Ver todas ${ic('dir')}</button></div>
-          <div class="lista">${d.tarefas.foco.map(t => `<div class="linha"><button class="marca" data-concluir="${t.ID}" title="Concluir" aria-label="Concluir">${ic('check')}</button><div class="linha-main"><b>${esc(t.Titulo)}</b>
+          <div class="lista">${focoLista().map(t => `<div class="linha"><button class="marca ${feitaT(t.ID) ? 'feito' : ''}" data-concluir="${t.ID}" title="${feitaT(t.ID) ? 'Reabrir' : 'Concluir'}" aria-label="${feitaT(t.ID) ? 'Reabrir' : 'Concluir'}">${ic('check')}</button><div class="linha-main"><b class="${feitaT(t.ID) ? 'muted' : ''}" style="${feitaT(t.ID) ? 'text-decoration:line-through' : ''}">${esc(t.Titulo)}</b>
             <div class="hab-meta"><span class="${t.Prazo < d.hoje ? 'negative' : ''}">${t.Prazo < d.hoje ? ic('alerta') + ' venceu ' + datas.br(t.Prazo).slice(0, 5) : 'hoje' + (t.Hora ? ' ' + esc(t.Hora) : '')}</span>${t.Prioridade === 'urgente' || t.Prioridade === 'alta' ? `<span class="selo ${t.Prioridade === 'urgente' ? 'erro' : 'aviso'}">${t.Prioridade}</span>` : ''}</div></div></div>`).join('') || '<div class="vazio">Nada atrasado nem para hoje.</div>'}</div></div>
       </div>
 
@@ -1334,11 +1381,11 @@ const ModInicio = (() => {
 
   function ligar() {
     raiz.querySelectorAll('[data-ir]').forEach(b => b.onclick = () => ir(b.dataset.ir));
-    raiz.querySelectorAll('[data-concluir]').forEach(b => b.onclick = () => executar(b, () => apiTela('tarefas.concluir', { ID: b.dataset.concluir, concluida: true }, 'inicio.resumo', {}), 'Tarefa concluída.').then(r => { if (r.tela) { d = r.tela; desenhar(); } else carregar(true, true); }, () => {}));
+    raiz.querySelectorAll('[data-concluir]').forEach(b => b.onclick = () => marcarTarefa(b));
     raiz.querySelectorAll('[data-hab]').forEach(b => b.onclick = async () => {
       // marca na hora e não trava o botão: dá para marcar vários seguidos
       const h = d.habitos.lista.find(x => x.ID === b.dataset.hab), novo = h.status === b.dataset.st ? '' : b.dataset.st, dia = d.hoje, t0 = ++tick;
-      emVoo.set(h.ID, { id: h.ID, dia, status: novo, t: t0 });
+      emVoo.set(h.ID, { id: h.ID, dia, status: novo, t: t0 }); ultimoToque = Date.now();
       d = sobreporHabitos(d, dT); desenhar();
       const terminou = () => { const m = emVoo.get(h.ID); if (m && m.t === t0) emVoo.delete(h.ID); };
       try {
@@ -1346,7 +1393,7 @@ const ModInicio = (() => {
         terminou();
         if (!r.guardado) confirmadas.push({ id: h.ID, dia, status: novo, t: ++tick });
         if (r.tela) aplicar(r.tela, t0); else d = sobreporHabitos(d, dT);
-        if (raiz && raiz.isConnected) desenhar();
+        desenharComCalma();
       } catch (e) { terminou(); aviso(e.message, 'erro'); carregar(true, true); }
     });
   }
@@ -2803,19 +2850,54 @@ const ModTarefas = (() => {
   const val = id => { const e = $t(id); return e ? String(e.value).trim() : ''; };
   const aberta = t => t.Status !== 'concluida' && t.Status !== 'cancelada';
 
+  /* Concluir várias seguidas (v1.4.4): a marcação aparece na hora e a lista fica parada (ordem) até trocar
+     de filtro ou de tela. Assim nenhuma linha sobe embaixo do dedo e o toque não cai em outra tarefa. */
+  let tick = 0, bruto = null, ordem = null, ultima = [], ultimoHtml = null;
+  const marcas = new Map();   // id -> { concluir, voo, t }: o que foi marcado aqui e a resposta do servidor pode ainda não mostrar
+  function sobrepor(d) {
+    if (!marcas.size) return d;
+    return Object.assign({}, d, { tarefas: d.tarefas.map(t => {
+      const m = marcas.get(t.ID);
+      if (!m || (t.Status === 'concluida') === m.concluir) return t;
+      return Object.assign({}, t, { Status: m.concluir ? 'concluida' : 'nao_iniciada', ConcluidaEm: m.concluir ? d.hoje + ' 23:59:59' : '' });
+    }) });
+  }
+  const soltar = () => { ordem = null; };
+  const limparMarcas = t0 => marcas.forEach((m, id) => { if (!m.voo && m.t < t0) marcas.delete(id); });
+  const naTela = () => Central.estado.atual === 'tarefas' && raiz && raiz.isConnected;
+  async function marcar(id) {
+    const t = st.d.tarefas.find(x => x.ID === id);
+    if (!t) return;
+    const m = { concluir: t.Status !== 'concluida', voo: true, t: 0 };
+    if (!ordem) ordem = ultima;
+    marcas.set(id, m); st.d = sobrepor(bruto); desenhar();   // resposta visual imediata
+    try {
+      await Central.naFilaTarefa(t, () => gravar('tarefas.concluir', { ID: id, concluida: m.concluir }));
+      m.voo = false; m.t = ++tick;
+      aviso(m.concluir ? 'Tarefa concluída.' : 'Tarefa reaberta.', 'ok');
+    } catch (e) {
+      if (marcas.get(id) === m) marcas.delete(id);
+      aviso(e.message, 'erro');
+      if (naTela()) { st.d = sobrepor(bruto); desenhar(); }
+    }
+    if (naTela()) recarregar();
+  }
+
   function render(el) {
-    raiz = el;
+    raiz = el; soltar(); ultimoHtml = null;
     acoesTopo('<button class="btn" id="taNova">+ Nova tarefa</button>');
     $t('taNova').onclick = () => { if (!st.d) return aviso('Aguarde as tarefas carregarem…'); form(null); };
     carregar();
   }
-  function mostrar(d) { st.d = d; desenhar(); }
+  function mostrar(d) { bruto = d; st.d = sobrepor(d); if (naTela()) desenhar(); }
   const { gravar, recarregar, momento } = gravadorTela('tarefas.dados', () => ({}), mostrar, () => carregar(true, true));
   async function carregar(silencioso, soNovo) {
     if (!st.d) raiz.innerHTML = '<div class="carregando">Carregando tarefas…</div>';
-    const pedida = momento();
-    try { await lerRapido('tarefas.dados', {}, d => { if (pedida === momento()) mostrar(d); }, { soNovo: soNovo }); }
-    catch (e) { if (st.d && !document.querySelector('#tela > .carregando')) return aviso(e.message, 'erro'); console.error(e); raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="taTentar">Tentar de novo</button></div>`; $t('taTentar').onclick = () => carregar(); }
+    const pedida = momento(), t0 = ++tick;
+    try {
+      await lerRapido('tarefas.dados', {}, (d, doAparelho) => { if (pedida !== momento()) return; if (!doAparelho) limparMarcas(t0); mostrar(d); }, { soNovo: soNovo });
+    }
+    catch (e) { if (st.d && !document.querySelector('#tela > .carregando')) return aviso(e.message, 'erro'); console.error(e); ultimoHtml = null; raiz.innerHTML = `<div class="painel vazio">Não foi possível carregar: ${esc(e.message)}<br><br><button class="btn sec peq" id="taTentar">Tentar de novo</button></div>`; $t('taTentar').onclick = () => carregar(); }
   }
 
   /* ---------- filtros ---------- */
@@ -2853,15 +2935,19 @@ const ModTarefas = (() => {
     const feitasSemana = d.tarefas.filter(t => t.Status === 'concluida' && t.ConcluidaEm && t.ConcluidaEm.slice(0, 10) >= datas.somar(h, -6)).length;
     const lista = filtradas().sort((a, b) => (grupoDe(a) + (a.Prazo || '9') + (a.Hora || '') + ORDEM_PRIOR[a.Prioridade]).localeCompare(grupoDe(b) + (b.Prazo || '9') + (b.Hora || '') + ORDEM_PRIOR[b.Prioridade]));
     if (st.filtro === 'concluidas') lista.sort((a, b) => String(b.ConcluidaEm).localeCompare(String(a.ConcluidaEm)));
-    let grupoAtual = null, itens = '';
-    lista.slice(0, 300).forEach(t => {
-      const g = st.filtro === 'concluidas' ? '' : grupoDe(t);
+    let grupoAtual = null, itens = '', linhas = lista.slice(0, 300).map(t => ({ id: t.ID, g: st.filtro === 'concluidas' ? '' : grupoDe(t), t }));
+    if (ordem) {   // lista parada: mesmas linhas, na mesma ordem; o que apareceu depois vai para o fim
+      const porId = new Map(d.tarefas.map(t => [t.ID, t])), fixas = new Set(ordem.map(o => o.id));
+      linhas = ordem.filter(o => porId.has(o.id)).map(o => ({ id: o.id, g: o.g, t: porId.get(o.id) }))
+        .concat(linhas.filter(l => !fixas.has(l.id)).map(l => ({ id: l.id, g: st.filtro === 'concluidas' ? '' : '9|Novas na lista', t: l.t })));
+    } else ultima = linhas.map(l => ({ id: l.id, g: l.g }));
+    linhas.forEach(({ g, t }) => {
       if (g !== grupoAtual && g) { itens += `<div class="secao" style="margin-top:10px">${esc(g.split('|')[1])}</div>`; grupoAtual = g; }
       itens += linha(t);
     });
     const op = (lista, sel, vazio) => `<option value="">${vazio}</option>` + lista.map(x => `<option value="${x.ID}" ${sel === x.ID ? 'selected' : ''}>${esc(x.Nome)}</option>`).join('');
 
-    raiz.innerHTML = `
+    const html = `
       <div class="grade g4">
         <div class="stat"><div class="rot">Atrasadas</div><div class="val ${atrasadas ? 'negative' : ''}">${atrasadas}</div><div class="dica">prazo já passou</div></div>
         <div class="stat"><div class="rot">Para hoje</div><div class="val">${hojeN}</div><div class="dica">${esc(datas.extenso(h))}</div></div>
@@ -2888,6 +2974,10 @@ const ModTarefas = (() => {
         <div class="lista">${itens || `<div class="vazio vazio-acao"><span>${st.filtro === 'foco' ? 'Nada atrasado nem para hoje.' : 'Nenhuma tarefa neste filtro.'}</span><button class="btn sec peq" data-clicar="taNova">+ Nova tarefa</button></div>`}</div>
         ${lista.length > 300 ? '<div class="tiny">Mostrando as 300 primeiras. Use os filtros.</div>' : ''}
       </div>`;
+    if (html === ultimoHtml) return;          // nada mudou: não troca a tela embaixo do dedo
+    const digitado = val('taRapida'), prazoRapida = $t('taRapidaPrazo') && $t('taRapidaPrazo').value;
+    ultimoHtml = html; raiz.innerHTML = html;
+    if (digitado) { $t('taRapida').value = digitado; $t('taRapidaPrazo').value = prazoRapida; }
     ligar();
   }
 
@@ -2915,20 +3005,16 @@ const ModTarefas = (() => {
 
   function ligar() {
     const q = s => raiz.querySelectorAll(s);
-    q('[data-f]').forEach(b => b.onclick = () => { st.filtro = b.dataset.f; desenhar(); });
-    $t('taBusca').oninput = e => { st.busca = e.target.value; const p = e.target.selectionStart; desenhar(); $t('taBusca').focus(); $t('taBusca').setSelectionRange(p, p); };
-    [['taCat', 'cat'], ['taProj', 'proj'], ['taPrior', 'prior']].forEach(([id, k]) => $t(id).onchange = e => { st[k] = e.target.value; desenhar(); });
+    q('[data-f]').forEach(b => b.onclick = () => { st.filtro = b.dataset.f; soltar(); desenhar(); });
+    $t('taBusca').oninput = e => { st.busca = e.target.value; const p = e.target.selectionStart; soltar(); desenhar(); $t('taBusca').focus(); $t('taBusca').setSelectionRange(p, p); };
+    [['taCat', 'cat'], ['taProj', 'proj'], ['taPrior', 'prior']].forEach(([id, k]) => $t(id).onchange = e => { st[k] = e.target.value; soltar(); desenhar(); });
     const rapida = () => {
       const tit = val('taRapida'); if (!tit) return $t('taRapida').focus();
       const p = val('taRapidaPrazo'), prazo = p === 'hoje' ? st.d.hoje : p === 'amanha' ? datas.somar(st.d.hoje, 1) : '';
-      executar($t('taRapidaBtn'), () => gravar('tarefas.salvar', { Titulo: tit, Prazo: prazo }), 'Tarefa adicionada.').then(() => { if ($t('taRapida')) $t('taRapida').value = ''; recarregar(); if ($t('taRapida')) $t('taRapida').focus(); }, () => {});
+      executar($t('taRapidaBtn'), () => gravar('tarefas.salvar', { Titulo: tit, Prazo: prazo }), 'Tarefa adicionada.').then(() => { if ($t('taRapida')) $t('taRapida').value = ''; soltar(); recarregar(); if ($t('taRapida')) $t('taRapida').focus(); }, () => {});
     };
     $t('taRapidaBtn').onclick = rapida; $t('taRapida').onkeydown = e => { if (e.key === 'Enter') rapida(); };
-    q('[data-ok]').forEach(b => b.onclick = () => {
-      const t = st.d.tarefas.find(x => x.ID === b.dataset.ok), concluir = t.Status !== 'concluida';
-      b.classList.toggle('feito', concluir);   // resposta visual imediata
-      executar(b, () => gravar('tarefas.concluir', { ID: t.ID, concluida: concluir }), concluir ? 'Tarefa concluída.' : 'Tarefa reaberta.').then(recarregar, recarregar);
-    });
+    q('[data-ok]').forEach(b => b.onclick = () => marcar(b.dataset.ok));
     q('[data-abrir]').forEach(b => b.onclick = () => form(st.d.tarefas.find(x => x.ID === b.dataset.abrir)));
     q('[data-agendar]').forEach(b => b.onclick = () => agendar(st.d.tarefas.find(x => x.ID === b.dataset.agendar)));
   }
@@ -2970,7 +3056,7 @@ const ModTarefas = (() => {
         CategoriaID: val('tfCat'), ProjetoID: val('tfProj'), MetaID: val('tfMeta'), Descricao: val('tfDesc') };
       if (!dados.Titulo) return aviso('Informe o título.', 'erro');
       if (t) Object.assign(dados, { ID: t.ID, _versao: t.AtualizadoEm });
-      executar(e.target, () => gravar('tarefas.salvar', dados), 'Tarefa salva.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(e.target, () => gravar('tarefas.salvar', dados), 'Tarefa salva.').then(() => { if (t) marcas.delete(t.ID); soltar(); fecharModal(); recarregar(); }, () => {});
     };
   }
 
