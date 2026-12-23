@@ -304,6 +304,7 @@
   .timers-flut b{font-variant-numeric:tabular-nums;margin-left:6px}
   .fila-aviso{position:fixed;left:14px;bottom:86px;z-index:60;background:var(--toast-bg);color:#F3F4F1;border:0;border-left:4px solid var(--amber);border-radius:12px;padding:8px 12px;font-weight:700;font-size:12px;box-shadow:var(--shadow-lg);cursor:pointer}
   .barra{height:8px;background:var(--track);border-radius:20px;overflow:hidden;margin-top:12px;display:flex}
+  .barra .perto{background:var(--amber);transition:width .25s}
   .barra .ok{background:var(--grad-verde);transition:width .25s}.barra .no{background:var(--red);transition:width .25s}
   .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
   .cal .nome{text-align:center;color:var(--muted);font-size:12px;font-weight:700;padding:4px 0}
@@ -448,6 +449,9 @@
   .fn-dia:first-child{padding-top:0}
   .fn-plan{display:flex;align-items:center;gap:11px;padding:10px 0;border-bottom:1px solid var(--line)}.fn-plan:last-child{border-bottom:0}
   .fn-plan .txt{flex:1;min-width:0}
+  .fn-prev{margin-top:8px}.fn-prev.ativo{border-color:var(--primary)}
+  .fn-mesq{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.fn-mesq>b{font-size:28px;letter-spacing:-.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  .fn-mesq>span{font-size:14px;color:var(--text-soft)}
   .fn-lim{width:120px!important;flex:none;text-align:right;padding:7px 10px;font-size:14px}
   .fn-cat{padding:10px 0;border-bottom:1px solid var(--line)}.fn-cat:last-child{border-bottom:0}
   .fn-cat-top{display:flex;align-items:center;gap:10px}
@@ -808,8 +812,11 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.4.4';
+  const VERSAO_TELA = '1.5.0';
   const NOVIDADES = [
+    'Finanças › Planejamento: marque "Entra na previsão" nas categorias em que você pretende gastar (comida, higiene...). O app conta o planejado na previsão e vai descontando o que você gasta, sem contar duas vezes.',
+    'Finanças: cartão novo com quanto você precisa para o próximo mês, separado em contas fixas, parcelas e planejado.',
+    'Barra do planejado com quanto resta e quanto dá por dia. Ela fica amarela a partir de 80%, e a Visão geral avisa.',
     'Tarefas: dá para concluir várias seguidas. A tarefa concluída fica riscada no lugar, e a lista não sobe mais embaixo do dedo (o que fazia marcar a tarefa errada).',
     'Salvar e excluir ficou mais rápido também em Agenda, Tarefas, Metas, Projetos, Hábitos, Trading, Revisão e Configurações.',
     'Correções: a tela não troca mais de conteúdo ao mudar de módulo rápido, porcentagem sem valor aparece como um traço, e hábito excluído que nunca foi marcado saiu da Revisão e dos Relatórios.',
@@ -1367,7 +1374,7 @@ const ModInicio = (() => {
         <div><span>Receitas do mês</span><b class="positive">${R(f.receitasMesPrev !== undefined ? f.receitasMesPrev : f.receitasMes)}</b><small>já recebido ${R(f.receitasMes)}</small></div>
         <div><span>Custo do mês</span><b class="negative">${R(f.despesasMesPrev !== undefined ? f.despesasMesPrev : f.despesasMes)}</b><small>já pago ${R(f.jaPagoMes !== undefined ? f.jaPagoMes : f.despesasMes)}</small></div>
         <div><span>A pagar em 7 dias</span><b class="${f.vencidas ? 'negative' : ''}">${f.aPagar7 ? R(f.aPagar7Valor) : '—'}</b><small>${apagar}</small></div>
-      </div>${reservaHTML}
+      </div>${f.proximoMes && f.proximoMes.despesas > 0 ? `<div class="linha-mini" style="margin-top:12px;border-bottom:0;padding-bottom:0"><span>${esc(datas.mesAno(+f.proximoMes.mes.slice(0, 4), +f.proximoMes.mes.slice(5, 7)).split(' ')[0])}: você precisa de <b>${R(f.proximoMes.despesas)}</b></span><span>sobra <b class="${f.proximoMes.sobra < 0 ? 'negative' : 'positive'}">${R(f.proximoMes.sobra)}</b></span></div>` : ''}${reservaHTML}
     </div>`;
   }
 
@@ -3454,6 +3461,8 @@ const ModFinancas = (() => {
     raiz.innerHTML = `<div class="fn-topo"><div class="abas fn-abas">${ABAS.map(a => `<button class="aba ${st.aba === a[0] ? 'ativo' : ''}" data-aba="${a[0]}">${a[1]}</button>`).join('')}</div>
       ${comMes ? `<div class="fn-mes"><button class="btn sec peq" id="fnAnt" title="Mês anterior">‹</button><b>${mesNome(st.mes)}</b><button class="btn sec peq" id="fnProx" title="Próximo mês">›</button>${st.mes !== datas.hojeLocal().slice(0, 7) ? '<button class="btn fantasma peq" id="fnHoje">Hoje</button>' : ''}</div>` : ''}</div>
       ${corpo}`;
+    const abaAtiva = raiz.querySelector('.fn-abas .ativo');   // no celular as abas rolam de lado: mostra a que está aberta
+    if (abaAtiva) abaAtiva.parentNode.scrollLeft = Math.max(0, abaAtiva.offsetLeft - abaAtiva.parentNode.offsetLeft - 60);
     raiz.querySelectorAll('[data-aba]').forEach(b => b.onclick = () => { st.aba = b.dataset.aba; desenhar(); if (st.aba === 'ano') carregarAno(); });
     const mudaMes = m => { st.mes = m; desenhar(); carregar(true); };
     if ($f('fnAnt')) { $f('fnAnt').onclick = () => mudaMes(mesSomar(st.mes, -1)); $f('fnProx').onclick = () => mudaMes(mesSomar(st.mes, 1)); }
@@ -3503,8 +3512,8 @@ const ModFinancas = (() => {
     return `<div class="grade g4">
         <div class="stat fin-stat"><div class="rot">Saldo em contas</div><div class="val ${d.saldoTotal < 0 ? 'negative' : 'dinheiro'}">${R$(d.saldoTotal)}</div><div class="dica">hoje</div></div>
         <div class="stat fin-stat"><div class="rot">Receitas do mês</div><div class="val positive">${R$(r.receitasPrev)}</div><div class="dica">${r.receitasPrev !== r.receitas ? 'já recebido ' + R$(r.receitas) : 'tudo recebido'}</div></div>
-        <div class="stat fin-stat"><div class="rot">Custo total do mês</div><div class="val negative">${R$(r.despesasPrev)}</div><div class="dica">${(() => { const pg = r.jaPago !== undefined ? r.jaPago : r.despesas; return pg < r.despesasPrev ? 'já pago ' + R$(pg) + ' · falta ' + R$(r.despesasPrev - pg) : 'tudo pago'; })()}${r.receitasPrev ? ' · ' + pctTxt(r.despesasPrev / r.receitasPrev * 100) + ' da receita' : ''}</div></div>
-        <div class="stat fin-stat"><div class="rot">Previsto no fim do mês</div><div class="val ${d.saldoPrevisto < 0 ? 'negative' : 'dinheiro'}">${R$(d.saldoPrevisto)}</div><div class="dica">saldo + pendências e faturas</div></div>
+        <div class="stat fin-stat"><div class="rot">Custo total do mês</div><div class="val negative">${R$(r.despesasPrev)}</div><div class="dica">${(() => { const pg = r.jaPago !== undefined ? r.jaPago : r.despesas; return pg < r.despesasPrev ? 'já pago ' + R$(pg) + ' · falta ' + R$(r.despesasPrev - pg) + (r.planejadoFalta ? ' (' + R$(r.planejadoFalta) + ' do planejado)' : '') : 'tudo pago'; })()}${r.receitasPrev ? ' · ' + pctTxt(r.despesasPrev / r.receitasPrev * 100) + ' da receita' : ''}</div></div>
+        <div class="stat fin-stat"><div class="rot">Previsto no fim do mês</div><div class="val ${d.saldoPrevisto < 0 ? 'negative' : 'dinheiro'}">${R$(d.saldoPrevisto)}</div><div class="dica">saldo + pendências e faturas${r.planejadoFalta ? ', menos o planejado' : ''}</div></div>
       </div>
       <div class="in-grade" style="margin-top:14px">
         <div class="in-col">
@@ -3518,24 +3527,44 @@ const ModFinancas = (() => {
               <span class="selo ${SIT_FATURA[f.situacao][1]}">${SIT_FATURA[f.situacao][0]}</span><b class="fn-valor">${R$(f.total)}</b></div>`; }).join('') || '<div class="vazio" style="padding:10px 0">Nenhum cartão. <button class="btn fantasma peq" data-acao="novoCartao">+ Cadastrar</button></div>'}</div>
         </div>
         <div class="in-col">
+          ${precisoCard(d.proximos[0])}
           <div class="in-card"><div class="in-card-cab"><span>A pagar e a receber · ${listaPend.length}</span><button data-aba-ir="lancamentos" data-pend="1">Ver todos ${ic('dir')}</button></div>
             ${listaPend.slice(0, 8).map(l => linhaLanc(l, { data: true })).join('') || '<div class="vazio" style="padding:10px 0">Nada pendente neste mês.</div>'}
             ${listaPend.length > 8 ? `<div class="tiny" style="padding-top:8px">e mais ${listaPend.length - 8}…</div>` : ''}</div>
           <div class="in-card"><div class="in-card-cab"><span>Gastos por categoria</span><button data-aba-ir="planejamento">Planejamento ${ic('dir')}</button></div>
             ${d.porCategoria.length ? d.porCategoria.filter(c => c.valor > 0 || c.limite).slice(0, 10).map(c => gastoCat(c)).join('') : '<div class="vazio" style="padding:10px 0">Sem despesas neste mês.</div>'}
-            ${d.porCategoria.some(c => c.valor > 0) ? `<div class="tiny" style="margin-top:6px">% das despesas = peso no custo total do mês (${R$(r.despesasPrev)})${r.receitasPrev ? ' · % da receita = sobre ' + R$(r.receitasPrev) + ' de receitas' : ''}</div>` : ''}</div>
+            ${d.porCategoria.some(c => c.valor > 0) ? `<div class="tiny" style="margin-top:6px">% das despesas = peso no que já está lançado no mês (${R$(r.despesasLancadas !== undefined ? r.despesasLancadas : r.despesasPrev)})${r.receitasPrev ? ' · % da receita = sobre ' + R$(r.receitasPrev) + ' de receitas' : ''}</div>` : ''}</div>
           ${proximosCard(d.proximos, 'Próximos meses')}
         </div>
       </div>`;
   }
   function pctTxt(v) { return v == null || v === undefined || !isFinite(v) ? '—' : (Math.round(v * 10) / 10).toLocaleString('pt-BR') + '%'; }
+  /** Quanto dinheiro o mês pede: contas fixas, parcelas, o planejado por categoria e o que já foi lançado. */
+  function precisoCard(m) {
+    if (!m || !(m.despesas > 0)) return '';
+    const plan = m.planejado || 0, outros = Math.round((m.despesas - m.fixas - m.parcelas - plan) * 100) / 100, nome = mesNome(m.mes).split(' ')[0].toLowerCase();
+    const linha = (r, v) => Math.abs(v) >= 0.01 ? `<div class="linha-mini"><span>${r}</span><b>${R$(v)}</b></div>` : '';
+    return `<div class="in-card"><div class="in-card-cab"><span>Quanto você precisa para ${nome}</span></div>
+      <div class="fn-mesq"><b>${R$(m.despesas)}</b><span>${m.receitas ? 'entra ' + R$(m.receitas) + ' · ' + (m.sobra < 0 ? 'falta' : 'sobra') + ' <b class="' + (m.sobra < 0 ? 'negative' : 'positive') + '">' + R$(Math.abs(m.sobra)) + '</b>' : 'sem receitas previstas'}</span></div>
+      <div style="margin-top:8px">${linha('Contas fixas', m.fixas)}${linha('Parcelas', m.parcelas)}${linha('Outros já lançados', outros)}${linha('Planejado que ainda vai gastar', plan)}</div></div>`;
+  }
+  /** Quanto resta do planejado e, no mês atual, quanto dá por dia até o fim do mês. */
+  function restaTxt(c) {
+    const resta = Math.round((c.limite - c.valor) * 100) / 100, h = st.d.hoje;
+    if (resta < 0) return 'passou ' + R$(-resta);
+    if (!c.previsto || st.mes !== h.slice(0, 7)) return 'resta ' + R$(resta);
+    const dias = new Date(Date.UTC(+h.slice(0, 4), +h.slice(5, 7), 0)).getUTCDate() - Number(h.slice(8, 10)) + 1;
+    return 'resta ' + R$(resta) + (resta > 0 ? ' · dá ' + R$(resta / dias) + ' por dia' : '');
+  }
+  const corBarra = c => c.valor > c.limite ? 'no' : (c.previsto && c.valor >= c.limite * 0.8 ? 'perto' : 'ok');
+
   /** Projeção: quanto vai entrar e sair em cada um dos próximos meses (lista visível também no celular). */
   function proximosCard(lista, titulo) {
     if (!lista || !lista.length) return '';
     return `<div class="in-card"><div class="in-card-cab"><span>${esc(titulo)}</span><span>previsto</span></div>
       ${lista.map(m => `<div class="linha-mini" style="display:block;padding:7px 0;border-bottom:1px solid var(--line, rgba(255,255,255,.06))">
         <div style="display:flex;justify-content:space-between;gap:8px"><b>${esc(mesNome(m.mes))}</b><b class="negative">${R$(m.despesas)}</b></div>
-        <div class="tiny" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>fixas ${R$(m.fixas)} · parcelas ${R$(m.parcelas)} · no cartão ${R$(m.cartao)}</span>
+        <div class="tiny" style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><span>fixas ${R$(m.fixas)} · parcelas ${R$(m.parcelas)} · no cartão ${R$(m.cartao)}${m.planejado ? ' · planejado ' + R$(m.planejado) : ''}</span>
           <span>receitas ${R$(m.receitas)} · sobra <b class="${m.sobra < 0 ? 'negative' : 'positive'}">${R$(m.sobra)}</b>${m.receitas ? ' (' + pctTxt(m.despesas / m.receitas * 100) + ' gasto)' : ''}</span></div>
         ${m.faturas ? `<div class="tiny">faturas que vencem no mês: ${R$(m.faturas)}</div>` : ''}</div>`).join('')}
       <div class="tiny" style="margin-top:6px">Compras no cartão contam no mês em que a fatura vence.</div></div>`;
@@ -3544,7 +3573,8 @@ const ModFinancas = (() => {
     const pct = c.limite ? Math.round(c.valor / c.limite * 100) : null, estourou = c.limite && c.valor > c.limite;
     return `<div class="in-prog"><div class="in-prog-top"><b style="font-weight:600"><span class="fn-ponto" style="display:inline-block;margin-right:7px;background:${esc(c.Cor || 'var(--muted)')}"></span>${esc(c.Nome)}</b>
       <span class="${estourou ? 'negative' : ''}">${R$(c.valor)}${c.limite ? ' de ' + R$(c.limite) : ''}</span></div>
-      ${c.limite ? `<div class="barra"><span class="${estourou ? 'no' : 'ok'}" style="width:${Math.min(100, pct)}%"></span></div>` : ''}
+      ${c.limite ? `<div class="barra"><span class="${corBarra(c)}" style="width:${Math.min(100, pct)}%"></span></div>` : ''}
+      ${c.previsto ? `<div class="tiny" style="margin-top:3px"><b>${pct}%</b> do planejado · ${restaTxt(c)}</div>` : ''}
       ${c.valor > 0 && (c.pctDespesa != null || c.pctReceita != null) ? `<div class="tiny" style="margin-top:3px">${c.pctDespesa != null && c.pctDespesa !== undefined ? '<b>' + pctTxt(c.pctDespesa) + '</b> das despesas' : ''}${c.pctReceita != null && c.pctReceita !== undefined ? ' · <b>' + pctTxt(c.pctReceita) + '</b> da receita' : ''}</div>` : ''}</div>`;
   }
 
@@ -3632,19 +3662,25 @@ const ModFinancas = (() => {
 
   /* ---------- Planejamento ---------- */
   function telaPlanejamento() {
-    const d = st.d, tops = d.categorias.filter(c => c.Tipo === 'despesa' && !c.PaiID && c.Ativo);
-    const gasto = id => (d.porCategoria.find(x => x.ID === id) || {}).valor || 0, lim = id => (d.orcamentos.find(o => o.CategoriaID === id) || {}).Limite || '';
-    const totLim = d.orcamentos.reduce((s, o) => s + o.Limite, 0), totGasto = tops.filter(c => lim(c.ID)).reduce((s, c) => s + gasto(c.ID), 0);
-    const totDes = d.resumo.despesasPrev, totRec = d.resumo.receitasPrev, pc = (v, t) => t > 0 ? pctTxt(v / t * 100) : '—';
-    return `<div class="grade g3"><div class="stat fin-stat"><div class="rot">Planejado por mês</div><div class="val">${R$(totLim)}</div><div class="dica">soma dos limites</div></div>
-        <div class="stat fin-stat"><div class="rot">Gasto nessas categorias</div><div class="val ${totGasto > totLim && totLim ? 'negative' : ''}">${R$(totGasto)}</div><div class="dica">${mesNome(st.mes)}</div></div>
-        <div class="stat fin-stat"><div class="rot">Receitas previstas</div><div class="val positive">${R$(d.resumo.receitasPrev)}</div><div class="dica">${d.resumo.receitasPrev && totLim ? Math.round(totLim / d.resumo.receitasPrev * 100) + '% planejado para gastos' : 'no mês'}</div></div></div>
-      <div class="tiny" style="margin-top:8px">Custo total do mês: ${R$(totDes)} · receitas previstas: ${R$(totRec)}${totRec ? ' · você está gastando ' + pc(totDes, totRec) + ' do que entra' : ''}.</div>
-      <div class="in-card" style="margin-top:14px"><div class="in-card-cab"><span>Limite mensal por categoria</span><span>deixe em branco para não limitar</span></div>
-        ${tops.map(c => { const g = gasto(c.ID), l = lim(c.ID), pct = l ? Math.round(g / l * 100) : 0; return `<div class="fn-plan"><span class="fn-ponto" style="background:${esc(c.Cor || 'var(--muted)')}"></span>
-          <span class="txt"><b style="font-weight:600">${esc(c.Nome)}</b><small class="fn-sub">${R$(g)} gasto${l ? ' · ' + pct + '% do limite' : ''}${g > 0 ? ' · ' + pc(g, totDes) + ' das despesas · ' + pc(g, totRec) + ' da receita' : ''}</small>
-          ${l ? `<small class="fn-sub">limite: ${pc(l, totLim)} do planejado · ${pc(l, totRec)} da receita</small>` : ''}${l ? `<div class="barra" style="margin-top:5px;height:5px"><span class="${g > l ? 'no' : 'ok'}" style="width:${Math.min(100, pct)}%"></span></div>` : ''}</span>
-          <input class="fn-lim" data-lim="${c.ID}" inputmode="decimal" placeholder="Sem limite" value="${l ? num(l, 2) : ''}"></div>`; }).join('')}</div>`;
+    const d = st.d, r = d.resumo, tops = d.categorias.filter(c => c.Tipo === 'despesa' && !c.PaiID && c.Ativo), orc = id => d.orcamentos.find(o => o.CategoriaID === id);
+    const itens = tops.map(c => { const o = orc(c.ID), g = d.porCategoria.find(x => x.ID === c.ID) || {}; return { ID: c.ID, Nome: c.Nome, Cor: c.Cor, valor: g.valor || 0, limite: o ? o.Limite : 0, previsto: !!(o && o.Previsto) }; });
+    const plan = itens.filter(c => c.previsto && c.limite), outras = itens.filter(c => !(c.previsto && c.limite)).sort((x, y) => (y.limite ? 1 : 0) - (x.limite ? 1 : 0));
+    const soma = (l, k) => l.reduce((s, c) => s + c[k], 0), totPlan = soma(plan, 'limite'), totGasto = soma(plan, 'valor'), resta = plan.reduce((s, c) => s + Math.max(0, c.limite - c.valor), 0);
+    const linha = c => { const pct = c.limite ? Math.round(c.valor / c.limite * 100) : 0; return `<div class="fn-plan"><span class="fn-ponto" style="background:${esc(c.Cor || 'var(--muted)')}"></span>
+          <span class="txt"><b style="font-weight:600">${esc(c.Nome)}</b><small class="fn-sub">${R$(c.valor)}${c.limite ? ' de ' + R$(c.limite) + ' · ' + pct + '%' : ' no mês'}</small>
+          ${c.limite ? `<div class="barra" style="margin-top:5px;height:6px"><span class="${corBarra(c)}" style="width:${Math.min(100, pct)}%"></span></div><small class="fn-sub ${c.valor > c.limite ? 'negative' : ''}">${restaTxt(c)}</small>
+            <button class="chip fn-prev ${c.previsto ? 'ativo' : ''}" data-prev="${c.ID}" aria-pressed="${c.previsto}">${c.previsto ? 'Entra na previsão' : 'Só avisa quando passar'}</button>` : ''}</span>
+          <input class="fn-lim" data-lim="${c.ID}" inputmode="decimal" aria-label="Valor por mês de ${esc(c.Nome)}" placeholder="Sem valor" value="${c.limite ? num(c.limite, 2) : ''}"></div>`; };
+    return `<div class="grade g3"><div class="stat fin-stat"><div class="rot">Pretende gastar</div><div class="val">${R$(totPlan)}</div><div class="dica">por mês, nas que entram na previsão</div></div>
+        <div class="stat fin-stat"><div class="rot">Já gastou</div><div class="val ${totPlan && totGasto > totPlan ? 'negative' : ''}">${R$(totGasto)}</div><div class="dica">${mesNome(st.mes)}</div></div>
+        <div class="stat fin-stat"><div class="rot">Ainda resta</div><div class="val positive">${R$(resta)}</div><div class="dica">${totPlan ? Math.round(totGasto / totPlan * 100) + '% do planejado usado' : 'nada planejado ainda'}</div></div></div>
+      <div class="in-grade" style="margin-top:14px"><div class="in-col">
+        <div class="in-card"><div class="in-card-cab"><span>Entra na previsão do mês</span><span>valor por mês</span></div>
+          ${plan.map(linha).join('') || '<div class="vazio" style="padding:10px 0">Ponha um valor numa categoria abaixo e toque em "Só avisa quando passar" para ela entrar na previsão.</div>'}</div>
+        ${precisoCard(d.proximos[0])}
+        <div class="tiny" style="padding:0 4px">${mesNome(st.mes)}: custo previsto ${R$(r.despesasPrev)}${r.receitasPrev ? ' · entra ' + R$(r.receitasPrev) + ' · ' + pctTxt(r.despesasPrev / r.receitasPrev * 100) + ' da receita' : ''}.</div></div>
+      <div class="in-col"><div class="in-card"><div class="in-card-cab"><span>Outras categorias</span><span>valor por mês</span></div>
+        ${outras.map(linha).join('')}</div></div></div>`;
   }
 
   /* ---------- Categorias ---------- */
@@ -3681,7 +3717,11 @@ const ModFinancas = (() => {
     raiz.querySelectorAll('[data-lim]').forEach(inp => inp.onchange = () => {
       const v = inp.value.trim() ? lerValor(inp.value) : 0;
       if (v == null || v < 0) return aviso('Valor inválido.', 'erro');
-      executar(null, () => gravar('fin.orcamentoSalvar', { CategoriaID: inp.dataset.lim, Limite: v }), v ? 'Limite salvo.' : 'Limite removido.').then(recarregar, () => {});
+      executar(null, () => gravar('fin.orcamentoSalvar', { CategoriaID: inp.dataset.lim, Limite: v }), v ? 'Valor salvo.' : 'Valor removido.').then(recarregar, () => {});
+    });
+    raiz.querySelectorAll('[data-prev]').forEach(b => b.onclick = () => {
+      const o = st.d.orcamentos.find(x => x.CategoriaID === b.dataset.prev);
+      if (o) executar(b, () => gravar('fin.orcamentoSalvar', { CategoriaID: o.CategoriaID, Limite: o.Limite, Previsto: !o.Previsto }), o.Previsto ? 'Agora só avisa quando passar.' : 'Agora entra na previsão do mês.').then(recarregar, () => {});
     });
     raiz.querySelectorAll('[data-cattipo]').forEach(b => b.onclick = () => { st.catTipo = b.dataset.cattipo; desenhar(); });
     raiz.querySelectorAll('[data-novacat]').forEach(b => b.onclick = () => formCategoria(null, b.dataset.novacat));
