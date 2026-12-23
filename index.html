@@ -449,6 +449,8 @@
   .fn-dia:first-child{padding-top:0}
   .fn-plan{display:flex;align-items:center;gap:11px;padding:10px 0;border-bottom:1px solid var(--line)}.fn-plan:last-child{border-bottom:0}
   .fn-plan .txt{flex:1;min-width:0}
+  .fn-de{display:block;width:100%;text-align:left;padding:14px 16px;margin-top:10px;border-radius:14px;border:1px solid var(--line-strong);background:var(--surface);color:var(--text);font-size:15px;font-weight:600;cursor:pointer}.fn-de small{display:block;font-weight:400;color:var(--text-soft);margin-top:3px;font-size:12.5px;line-height:1.4}.fn-de:disabled{opacity:.55;cursor:default}.fn-de:not(:disabled):hover{border-color:var(--primary)}
+  .fn-passou{padding:10px 0;border-bottom:1px solid var(--line)}.fn-passou:last-child{border-bottom:0}.fn-passou-de{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}.fn-passou-de .chip.ativo{border-color:var(--primary)}
   .fn-prev{margin-top:8px}.fn-prev.ativo{border-color:var(--primary)}
   .fn-mesq{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap}.fn-mesq>b{font-size:28px;letter-spacing:-.5px;font-variant-numeric:tabular-nums;white-space:nowrap}
   .fn-mesq>span{font-size:14px;color:var(--text-soft)}
@@ -812,8 +814,10 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.5.0';
+  const VERSAO_TELA = '1.6.0';
   const NOVIDADES = [
+    'Finanças: quando uma compra passa do teto do planejado (comida e mercado, por exemplo), o app pergunta antes de salvar se o excesso sai do lazer ou da sobra, e mostra quanto resta em cada um. Vale para despesa, cartão e Pix.',
+    'Finanças › Planejamento: cartão "Passou do teto" com as compras que passaram. Ali dá para escolher, ou trocar depois, de onde sai cada uma, inclusive as que vieram do banco.',
     'Finanças › Planejamento: marque "Entra na previsão" nas categorias em que você pretende gastar (comida, higiene...). O app conta o planejado na previsão e vai descontando o que você gasta, sem contar duas vezes.',
     'Finanças: cartão novo com quanto você precisa para o próximo mês, separado em contas fixas, parcelas e planejado.',
     'Barra do planejado com quanto resta e quanto dá por dia. Ela fica amarela a partir de 80%, e a Visão geral avisa.',
@@ -3422,6 +3426,33 @@ const ModFinancas = (() => {
       return r.dados;
     } finally { if (!--gravando) cruzou = false; }
   }
+  /** Despesa: se passar do teto do planejado, o servidor devolve a pergunta sem gravar; com a resposta, grava. */
+  async function gravarDespesa(acao, dados) {
+    const r = await gravar(acao, Object.assign({}, dados, { PerguntarCobertura: true }));
+    if (!r || !r.perguntar) return r;
+    const de = await perguntarCobertura(r.perguntar);
+    if (!de) throw new Error('Nada foi salvo. Mude o lançamento ou toque em Cancelar.');
+    return gravar(acao, Object.assign({}, dados, { Cobertura: de }));
+  }
+  /** Fica por cima do formulário aberto (que continua preenchido se ele voltar). Devolve 'sobra', o ID do lazer ou null. */
+  function perguntarCobertura(q) {
+    return new Promise(res => {
+      const el = document.createElement('div'), mes = mesNome(q.mes).split(' ')[0].toLowerCase(), z = q.lazer, resta = z ? z.resta : null, arr = v => Math.round(v * 100) / 100;
+      const txtLazer = !z ? '' : resta === null ? 'sem valor definido para o mês' : resta <= 0 ? 'já acabou neste mês' : resta < q.passou ? `só restam ${R$(resta)}; os outros ${R$(arr(q.passou - resta))} saem da sobra` : `restam ${R$(resta)} · vai ficar com ${R$(arr(resta - q.passou))}`;
+      el.className = 'camada'; el.id = 'camadaTeto'; el.style.zIndex = 60; el.setAttribute('role', 'alertdialog'); el.setAttribute('aria-modal', 'true'); el.setAttribute('aria-labelledby', 'tetoTit');
+      el.innerHTML = `<div class="modal"><h3 id="tetoTit">Você atingiu o teto de ${esc(q.categoria)}</h3>
+        <p style="margin:0 0 4px;line-height:1.5">Com esta compra, ${esc(mes)} vai a <b>${R$(q.total)}</b> de ${R$(q.limite)}. De onde ${q.passou === 1 ? 'sai' : 'saem'} <b>${R$(q.passou)}</b>?</p>
+        ${z ? `<button class="fn-de" data-de="${esc(z.ID)}" ${resta !== null && resta <= 0 ? 'disabled' : ''}>Do dinheiro do lazer<small>${txtLazer}</small></button>` : ''}
+        <button class="fn-de" data-de="sobra">Da sobra, do que eu ia guardar<small>${q.sobra > 0 ? `sobra prevista de ${esc(mes)}: ${R$(q.sobra)} · vai ficar com ${R$(arr(q.sobra - q.passou))}` : `atenção: ${esc(mes)} já está sem sobra (${R$(q.sobra)})`}</small></button>
+        <div class="modal-acoes"><button class="btn sec" data-de="">Voltar sem salvar</button></div></div>`.replace(/R\$ /g, 'R$\u00a0');
+      const fim = v => { document.removeEventListener('keydown', tecla, true); el.remove(); res(v || null); };
+      const tecla = e => { if (e.key === 'Escape') { e.stopPropagation(); fim(null); } };
+      document.addEventListener('keydown', tecla, true);
+      el.querySelectorAll('[data-de]').forEach(b => b.onclick = () => fim(b.dataset.de));
+      document.body.appendChild(el);
+      (el.querySelector('.fn-de:not(:disabled)') || el.querySelector('button')).focus();
+    });
+  }
   function recarregar() {
     const t = telaGravada;
     telaGravada = null;
@@ -3515,6 +3546,7 @@ const ModFinancas = (() => {
         <div class="stat fin-stat"><div class="rot">Custo total do mês</div><div class="val negative">${R$(r.despesasPrev)}</div><div class="dica">${(() => { const pg = r.jaPago !== undefined ? r.jaPago : r.despesas; return pg < r.despesasPrev ? 'já pago ' + R$(pg) + ' · falta ' + R$(r.despesasPrev - pg) + (r.planejadoFalta ? ' (' + R$(r.planejadoFalta) + ' do planejado)' : '') : 'tudo pago'; })()}${r.receitasPrev ? ' · ' + pctTxt(r.despesasPrev / r.receitasPrev * 100) + ' da receita' : ''}</div></div>
         <div class="stat fin-stat"><div class="rot">Previsto no fim do mês</div><div class="val ${d.saldoPrevisto < 0 ? 'negative' : 'dinheiro'}">${R$(d.saldoPrevisto)}</div><div class="dica">saldo + pendências e faturas${r.planejadoFalta ? ', menos o planejado' : ''}</div></div>
       </div>
+      ${(t => t ? `<div style="margin-top:14px">${t}</div>` : '')(passouCard(d, true))}
       <div class="in-grade" style="margin-top:14px">
         <div class="in-col">
           ${d.reserva && d.reserva.configurada ? reservaMini(d.reserva) : ''}
@@ -3548,15 +3580,30 @@ const ModFinancas = (() => {
       <div class="fn-mesq"><b>${R$(m.despesas)}</b><span>${m.receitas ? 'entra ' + R$(m.receitas) + ' · ' + (m.sobra < 0 ? 'falta' : 'sobra') + ' <b class="' + (m.sobra < 0 ? 'negative' : 'positive') + '">' + R$(Math.abs(m.sobra)) + '</b>' : 'sem receitas previstas'}</span></div>
       <div style="margin-top:8px">${linha('Contas fixas', m.fixas)}${linha('Parcelas', m.parcelas)}${linha('Outros já lançados', outros)}${linha('Planejado que ainda vai gastar', plan)}</div></div>`;
   }
+  /** Gasto da categoria + o que ela cobriu do excesso de outra (o lazer que pagou mercado). */
+  const usado = c => Math.round((c.valor + (c.coberto || 0)) * 100) / 100;
+  const cobertoTxt = c => c.coberto ? `<small class="fn-sub">${R$(c.coberto)} foi para cobrir o que passou do teto</small>` : '';
+  /** Compras que passaram do teto: de onde sai cada uma (dá para trocar). */
+  function passouCard(d, soPendente) {
+    const l = (d.excessos || []).filter(x => !soPendente || x.pendente > 0), z = d.lazer;
+    return l.map(x => {
+      const itens = soPendente ? x.itens.filter(i => i.de === 'pendente') : x.itens, pend = x.itens.filter(i => i.de === 'pendente');
+      const chips = (ids, de) => `<div class="fn-passou-de">${z ? `<button class="chip ${de === 'lazer' ? 'ativo' : ''}" data-cobrir="${esc(ids)}" data-de="${esc(z.ID)}" aria-pressed="${de === 'lazer'}">Do lazer</button>` : ''}<button class="chip ${de === 'sobra' ? 'ativo' : ''}" data-cobrir="${esc(ids)}" data-de="sobra" aria-pressed="${de === 'sobra'}">Da sobra</button></div>`;
+      return `<div class="in-card"><div class="in-card-cab"><span>Passou do teto · ${esc(x.Nome)}</span><span class="negative">${R$(x.passou)}</span></div>
+        <div class="tiny" style="margin-bottom:4px">${R$(x.total)} de ${R$(x.limite)} em ${mesNome(d.mes).split(' ')[0].toLowerCase()}. ${pend.length ? '<b>De onde sai o que passou?</b>' : 'Você pode trocar de onde saiu.'}</div>
+        ${itens.map(i => `<div class="fn-passou"><b style="font-weight:600">${esc(i.Descricao || nomeCat(i.CategoriaID))}</b><small class="fn-sub">${datas.br(i.Data)} · passou ${R$(i.passou)}${i.passou < i.Valor ? ' dos ' + R$(i.Valor) : ''}${i.virtual ? ' · conta fixa, sai da sobra' : ''}</small>${i.virtual ? '' : chips(i.ID, i.de)}</div>`).join('')}
+        ${pend.length > 1 ? `<div class="fn-passou"><small class="fn-sub">As ${pend.length} de uma vez:</small>${chips(pend.map(i => i.ID).join(','), '')}</div>` : ''}</div>`;
+    }).join('');
+  }
   /** Quanto resta do planejado e, no mês atual, quanto dá por dia até o fim do mês. */
   function restaTxt(c) {
-    const resta = Math.round((c.limite - c.valor) * 100) / 100, h = st.d.hoje;
+    const resta = Math.round((c.limite - usado(c)) * 100) / 100, h = st.d.hoje;
     if (resta < 0) return 'passou ' + R$(-resta);
     if (!c.previsto || st.mes !== h.slice(0, 7)) return 'resta ' + R$(resta);
     const dias = new Date(Date.UTC(+h.slice(0, 4), +h.slice(5, 7), 0)).getUTCDate() - Number(h.slice(8, 10)) + 1;
     return 'resta ' + R$(resta) + (resta > 0 ? ' · dá ' + R$(resta / dias) + ' por dia' : '');
   }
-  const corBarra = c => c.valor > c.limite ? 'no' : (c.previsto && c.valor >= c.limite * 0.8 ? 'perto' : 'ok');
+  const corBarra = c => usado(c) > c.limite ? 'no' : (c.previsto && usado(c) >= c.limite * 0.8 ? 'perto' : 'ok');
 
   /** Projeção: quanto vai entrar e sair em cada um dos próximos meses (lista visível também no celular). */
   function proximosCard(lista, titulo) {
@@ -3570,11 +3617,11 @@ const ModFinancas = (() => {
       <div class="tiny" style="margin-top:6px">Compras no cartão contam no mês em que a fatura vence.</div></div>`;
   }
   function gastoCat(c) {
-    const pct = c.limite ? Math.round(c.valor / c.limite * 100) : null, estourou = c.limite && c.valor > c.limite;
+    const pct = c.limite ? Math.round(usado(c) / c.limite * 100) : null, estourou = c.limite && usado(c) > c.limite;
     return `<div class="in-prog"><div class="in-prog-top"><b style="font-weight:600"><span class="fn-ponto" style="display:inline-block;margin-right:7px;background:${esc(c.Cor || 'var(--muted)')}"></span>${esc(c.Nome)}</b>
-      <span class="${estourou ? 'negative' : ''}">${R$(c.valor)}${c.limite ? ' de ' + R$(c.limite) : ''}</span></div>
+      <span class="${estourou ? 'negative' : ''}">${R$(usado(c))}${c.limite ? ' de ' + R$(c.limite) : ''}</span></div>
       ${c.limite ? `<div class="barra"><span class="${corBarra(c)}" style="width:${Math.min(100, pct)}%"></span></div>` : ''}
-      ${c.previsto ? `<div class="tiny" style="margin-top:3px"><b>${pct}%</b> do planejado · ${restaTxt(c)}</div>` : ''}
+      ${c.previsto ? `<div class="tiny" style="margin-top:3px"><b>${pct}%</b> do planejado · ${restaTxt(c)}</div>` : ''}${cobertoTxt(c)}
       ${c.valor > 0 && (c.pctDespesa != null || c.pctReceita != null) ? `<div class="tiny" style="margin-top:3px">${c.pctDespesa != null && c.pctDespesa !== undefined ? '<b>' + pctTxt(c.pctDespesa) + '</b> das despesas' : ''}${c.pctReceita != null && c.pctReceita !== undefined ? ' · <b>' + pctTxt(c.pctReceita) + '</b> da receita' : ''}</div>` : ''}</div>`;
   }
 
@@ -3663,18 +3710,18 @@ const ModFinancas = (() => {
   /* ---------- Planejamento ---------- */
   function telaPlanejamento() {
     const d = st.d, r = d.resumo, tops = d.categorias.filter(c => c.Tipo === 'despesa' && !c.PaiID && c.Ativo), orc = id => d.orcamentos.find(o => o.CategoriaID === id);
-    const itens = tops.map(c => { const o = orc(c.ID), g = d.porCategoria.find(x => x.ID === c.ID) || {}; return { ID: c.ID, Nome: c.Nome, Cor: c.Cor, valor: g.valor || 0, limite: o ? o.Limite : 0, previsto: !!(o && o.Previsto) }; });
+    const itens = tops.map(c => { const o = orc(c.ID), g = d.porCategoria.find(x => x.ID === c.ID) || {}; return { ID: c.ID, Nome: c.Nome, Cor: c.Cor, valor: g.valor || 0, coberto: g.coberto || 0, limite: o ? o.Limite : 0, previsto: !!(o && o.Previsto) }; });
     const plan = itens.filter(c => c.previsto && c.limite), outras = itens.filter(c => !(c.previsto && c.limite)).sort((x, y) => (y.limite ? 1 : 0) - (x.limite ? 1 : 0));
-    const soma = (l, k) => l.reduce((s, c) => s + c[k], 0), totPlan = soma(plan, 'limite'), totGasto = soma(plan, 'valor'), resta = plan.reduce((s, c) => s + Math.max(0, c.limite - c.valor), 0);
-    const linha = c => { const pct = c.limite ? Math.round(c.valor / c.limite * 100) : 0; return `<div class="fn-plan"><span class="fn-ponto" style="background:${esc(c.Cor || 'var(--muted)')}"></span>
-          <span class="txt"><b style="font-weight:600">${esc(c.Nome)}</b><small class="fn-sub">${R$(c.valor)}${c.limite ? ' de ' + R$(c.limite) + ' · ' + pct + '%' : ' no mês'}</small>
-          ${c.limite ? `<div class="barra" style="margin-top:5px;height:6px"><span class="${corBarra(c)}" style="width:${Math.min(100, pct)}%"></span></div><small class="fn-sub ${c.valor > c.limite ? 'negative' : ''}">${restaTxt(c)}</small>
+    const soma = (l, k) => l.reduce((s, c) => s + c[k], 0), totPlan = soma(plan, 'limite'), totGasto = soma(plan, 'valor'), resta = plan.reduce((s, c) => s + Math.max(0, c.limite - usado(c)), 0);
+    const linha = c => { const pct = c.limite ? Math.round(usado(c) / c.limite * 100) : 0; return `<div class="fn-plan"><span class="fn-ponto" style="background:${esc(c.Cor || 'var(--muted)')}"></span>
+          <span class="txt"><b style="font-weight:600">${esc(c.Nome)}</b><small class="fn-sub">${R$(usado(c))}${c.limite ? ' de ' + R$(c.limite) + ' · ' + pct + '%' : ' no mês'}</small>${cobertoTxt(c)}
+          ${c.limite ? `<div class="barra" style="margin-top:5px;height:6px"><span class="${corBarra(c)}" style="width:${Math.min(100, pct)}%"></span></div><small class="fn-sub ${usado(c) > c.limite ? 'negative' : ''}">${restaTxt(c)}</small>
             <button class="chip fn-prev ${c.previsto ? 'ativo' : ''}" data-prev="${c.ID}" aria-pressed="${c.previsto}">${c.previsto ? 'Entra na previsão' : 'Só avisa quando passar'}</button>` : ''}</span>
           <input class="fn-lim" data-lim="${c.ID}" inputmode="decimal" aria-label="Valor por mês de ${esc(c.Nome)}" placeholder="Sem valor" value="${c.limite ? num(c.limite, 2) : ''}"></div>`; };
     return `<div class="grade g3"><div class="stat fin-stat"><div class="rot">Pretende gastar</div><div class="val">${R$(totPlan)}</div><div class="dica">por mês, nas que entram na previsão</div></div>
         <div class="stat fin-stat"><div class="rot">Já gastou</div><div class="val ${totPlan && totGasto > totPlan ? 'negative' : ''}">${R$(totGasto)}</div><div class="dica">${mesNome(st.mes)}</div></div>
         <div class="stat fin-stat"><div class="rot">Ainda resta</div><div class="val positive">${R$(resta)}</div><div class="dica">${totPlan ? Math.round(totGasto / totPlan * 100) + '% do planejado usado' : 'nada planejado ainda'}</div></div></div>
-      <div class="in-grade" style="margin-top:14px"><div class="in-col">
+      <div class="in-grade" style="margin-top:14px"><div class="in-col">${passouCard(d)}
         <div class="in-card"><div class="in-card-cab"><span>Entra na previsão do mês</span><span>valor por mês</span></div>
           ${plan.map(linha).join('') || '<div class="vazio" style="padding:10px 0">Ponha um valor numa categoria abaixo e toque em "Só avisa quando passar" para ela entrar na previsão.</div>'}</div>
         ${precisoCard(d.proximos[0])}
@@ -3722,6 +3769,10 @@ const ModFinancas = (() => {
     raiz.querySelectorAll('[data-prev]').forEach(b => b.onclick = () => {
       const o = st.d.orcamentos.find(x => x.CategoriaID === b.dataset.prev);
       if (o) executar(b, () => gravar('fin.orcamentoSalvar', { CategoriaID: o.CategoriaID, Limite: o.Limite, Previsto: !o.Previsto }), o.Previsto ? 'Agora só avisa quando passar.' : 'Agora entra na previsão do mês.').then(recarregar, () => {});
+    });
+    raiz.querySelectorAll('[data-cobrir]').forEach(b => b.onclick = () => {
+      if (b.classList.contains('ativo')) return;
+      executar(b, () => gravar('fin.cobrir', { IDs: b.dataset.cobrir.split(','), Cobertura: b.dataset.de }), b.dataset.de === 'sobra' ? 'Sai da sobra.' : 'Sai do lazer.').then(recarregar, () => {});
     });
     raiz.querySelectorAll('[data-cattipo]').forEach(b => b.onclick = () => { st.catTipo = b.dataset.cattipo; desenhar(); });
     raiz.querySelectorAll('[data-novacat]').forEach(b => b.onclick = () => formCategoria(null, b.dataset.novacat));
@@ -3819,7 +3870,7 @@ const ModFinancas = (() => {
         if (modo === 'cartao') { dados.Parcelas = +val('lfParc') || 1; if ($f('lfAssin').checked) { dados.Repetir = 'fixa'; if (!dados.Descricao) return aviso('Dê um nome à assinatura (ex.: Netflix).', 'erro'); } }
         if (ehConta) { dados.Repetir = val('lfRep'); dados.Parcelas = +val('lfParcConta') || 2; if (dados.Repetir === 'fixa' && !dados.Descricao) return aviso('Dê um nome ao lançamento fixo (ex.: Aluguel).', 'erro'); }
       } else { Object.assign(dados, { ID: l.ID, _versao: l.AtualizadoEm }); if ($f('lfAplicar')) dados.Aplicar = val('lfAplicar'); }
-      executar(e.target, () => gravar('fin.lancar', dados), novoL ? 'Lançado.' : 'Lançamento salvo.').then(() => { fecharModal(); recarregar(); }, () => {});
+      executar(e.target, () => (modo === 'despesa' || modo === 'cartao' ? gravarDespesa : gravar)('fin.lancar', dados), novoL ? 'Lançado.' : 'Lançamento salvo.').then(() => { fecharModal(); recarregar(); }, () => {});
     };
   }
 
@@ -4064,7 +4115,7 @@ const ModFinancas = (() => {
       if (fixaMarcada()) Object.assign(dados, { FixaID: l.fixa.FixaID, Competencia: l.fixa.Competencia });
       else Object.assign(dados, { Descricao: val('pcDesc'), CategoriaID: val('pcCat') });
       lembrarConta(dados.ContaID);
-      executar(e.target, () => gravar('fin.pixRegistrar', dados), 'Despesa registrada.').then(() => { recarregar(); telaPagar(l.codigo, v, l.nome); }, () => {});
+      executar(e.target, () => gravarDespesa('fin.pixRegistrar', dados), 'Despesa registrada.').then(() => { recarregar(); telaPagar(l.codigo, v, l.nome); }, () => {});
     };
   }
   /** Depois de registrar: copiar o código para pagar no app do banco ("Pix copia e cola"). */
