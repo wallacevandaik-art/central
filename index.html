@@ -463,6 +463,18 @@
 
   .fn-pix-box{background:var(--surface-2);border:1px solid var(--line);border-left:3px solid var(--dinheiro);border-radius:10px;padding:10px 12px}
   .tr-parar{border-color:var(--red)!important;background:var(--red-soft)!important;color:var(--red-ink)}
+  .fp-card{margin-top:14px}.fp-corpo{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:22px;align-items:start}
+  .fp-nums{display:flex;gap:10px 32px;flex-wrap:wrap;margin:6px 0 2px}.fp-nums small{display:block;font-size:13px;color:var(--text-soft)}.fp-nums b{font-size:26px;letter-spacing:-.5px;white-space:nowrap}.fp-nums .fp-fim b{font-size:20px;line-height:1.5}
+  .fp-graf{position:relative;height:220px;margin-top:8px;border-radius:8px;touch-action:pan-y}.fp-graf:focus-visible{outline:2px solid var(--primary);outline-offset:2px}.fp-graf svg{display:block;overflow:visible}
+  .fp-graf text{font-size:12px;fill:var(--muted);font-variant-numeric:tabular-nums}.fp-graf .fp-rot{fill:var(--text);font-weight:600;font-variant-numeric:normal;paint-order:stroke;stroke:var(--surface);stroke-width:4px;stroke-linejoin:round}
+  .fp-dica{position:absolute;top:0;pointer-events:none;background:var(--surface-3);border:1px solid var(--line-strong);border-radius:10px;padding:8px 10px;font-size:13px;line-height:1.45;color:var(--text-soft);white-space:nowrap;box-shadow:var(--shadow);z-index:2}.fp-dica b{color:var(--text);font-size:15px}
+  .fp-key{display:inline-block;width:16px;height:0;border-top:2px solid var(--primary);vertical-align:4px;margin-right:6px}.fp-key.plano{border-top:2px dashed var(--text-soft)}
+  .fp-leg{display:flex;gap:4px 16px;flex-wrap:wrap;font-size:13px;color:var(--text-soft);margin-top:6px}
+  .fp-tab{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}.fp-tab th{font-size:12px;font-weight:600;color:var(--muted);text-align:right;padding:4px 0 6px 8px}.fp-tab td{text-align:right;padding:6px 0 6px 8px;border-top:1px solid var(--line);vertical-align:top}
+  .fp-tab th:first-child,.fp-tab td:first-child{text-align:left;padding-left:0}.fp-tab td:last-child{font-weight:600}.fp-tab td small{display:block;white-space:nowrap;font-size:12px;font-weight:400;color:var(--muted)}.fp-tab tr.fp-m6 td{background:var(--primary-soft)}
+  .fp-card details>summary{cursor:pointer;font-size:14px;font-weight:600;color:var(--text-soft);padding:8px 0}
+  @media(max-width:860px){.fp-corpo{grid-template-columns:minmax(0,1fr);gap:6px}}
+  @media(max-width:370px){.fp-tab{font-size:13px}.fp-tab th,.fp-tab td{padding-left:4px}.fp-tab th{font-size:11px}}
   .fa-graf{display:flex;gap:4px;align-items:flex-end;height:170px}
   .fa-col{flex:1;display:flex;flex-direction:column;align-items:center;height:100%;min-width:0}
   .fa-col .fa-barras{flex:1;width:100%;display:flex;gap:2px;align-items:flex-end}
@@ -814,8 +826,9 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.6.0';
+  const VERSAO_TELA = '1.7.0';
   const NOVIDADES = [
+    'Finanças › Planejamento: gráfico do ano que vem com quanto você vai ter em cada mês se cumprir o planejado, quanto terá daqui a 6 meses e no fim do ano. Quando o ano começar, ele compara o que aconteceu com o planejado.',
     'Finanças: quando uma compra passa do teto do planejado (comida e mercado, por exemplo), o app pergunta antes de salvar se o excesso sai do lazer ou da sobra, e mostra quanto resta em cada um. Vale para despesa, cartão e Pix.',
     'Finanças › Planejamento: cartão "Passou do teto" com as compras que passaram. Ali dá para escolher, ou trocar depois, de onde sai cada uma, inclusive as que vieram do banco.',
     'Finanças › Planejamento: marque "Entra na previsão" nas categorias em que você pretende gastar (comida, higiene...). O app conta o planejado na previsão e vai descontando o que você gasta, sem contar duas vezes.',
@@ -3707,6 +3720,67 @@ const ModFinancas = (() => {
       <div class="in-col"><div class="in-card"><div class="in-card-cab"><span>Receitas fixas · ${R$(ativas(rec))}/mês</span><button data-novafixa="receita">+ Receita fixa</button></div>${rec.map(linha).join('') || '<div class="vazio" style="padding:10px 0">Ex.: salário, aluguel recebido.</div>'}</div></div></div>`;
   }
 
+  /* ---------- Previsão do ano (v1.7.0) ---------- */
+  const inteiro = v => (v < -0.5 ? '−' : '') + num(Math.abs(Math.round(v || 0)), 0), R0 = v => (v < -0.5 ? '−' : '') + 'R$\u00a0' + num(Math.abs(Math.round(v || 0)), 0);
+  const nomeMes = m => mesNome(m).split(' ')[0].toLowerCase();
+  function previsaoCard(p) {
+    if (!p || !p.meses.some(m => m.receitas || m.despesas)) return '';
+    const fim = p.meses[11], atual = p.meses.find(m => m.mes === p.hojeMes), dif = atual ? Math.round(atual.saldo - atual.planoSaldo) : 0;
+    const linha = m => { const x = p.comecou && m.mes <= p.hojeMes ? Math.round(m.saldo - m.planoSaldo) : null;
+      return `<tr class="${m.mes === p.em6.mes ? 'fp-m6' : ''}"><td>${MESES_C[+m.mes.slice(5) - 1]}${m.fechado ? '<small>fechado</small>' : ''}</td><td>${inteiro(m.receitas)}</td><td>${inteiro(m.despesas)}</td><td class="${m.sobra < 0 ? 'negative' : ''}">${inteiro(m.sobra)}</td><td>${inteiro(m.saldo)}${x === null ? '' : `<small>${x ? inteiro(Math.abs(x)) + (x > 0 ? ' a mais' : ' a menos') : 'no plano'}</small>`}</td></tr>`; };
+    const aberta = st.prevAberta === undefined ? matchMedia('(min-width:861px)').matches : st.prevAberta;
+    return `<div class="in-card fp-card"><div class="in-card-cab"><span>Se você cumprir o planejado todo mês</span><span>${esc(p.ano)}</span></div>
+      <div class="fp-nums"><div><small>Daqui a 6 meses, no fim de ${nomeMes(p.em6.mes)}</small><b>${R0(p.em6.saldo)}</b></div>${p.em6.mes === fim.mes ? '' : `<div class="fp-fim"><small>No fim de ${esc(p.ano)}</small><b>${R0(fim.saldo)}</b></div>`}</div>
+      ${atual ? `<div class="tiny" style="font-size:14px">${dif ? `No fim de ${nomeMes(atual.mes)} você deve ter <b class="${dif > 0 ? 'positive' : 'negative'}">${R0(Math.abs(dif))} ${dif > 0 ? 'a mais' : 'a menos'}</b> do que o planejado.` : `Você está <b class="positive">dentro do planejado</b> até ${nomeMes(atual.mes)}.`}</div>` : ''}
+      <div class="fp-corpo"><div><div class="fp-graf" id="fpGraf" tabindex="0" role="img" aria-label="Quanto você vai ter no fim de cada mês de ${esc(p.ano)}: ${p.meses.map(m => nomeMes(m.mes) + ' ' + R0(m.saldo)).join(', ')}"></div>
+          ${p.comecou ? '<div class="fp-leg"><span><i class="fp-key"></i>Como está indo</span><span><i class="fp-key plano"></i>Planejado</span></div>' : ''}
+          <div class="tiny" style="margin-top:6px">Dinheiro nas contas no fim de cada mês. Conta o que entra fixo, as contas fixas, as parcelas e os valores que entram na previsão. Gasto fora disso diminui o resultado.</div></div>
+        <details id="fpTab" ${aberta ? 'open' : ''}><summary>Mês a mês, em reais</summary><table class="fp-tab"><thead><tr><th>Mês</th><th>Entra</th><th>Gasta</th><th>Sobra</th><th>Vai ter</th></tr></thead><tbody>${p.meses.map(linha).join('')}</tbody></table></details></div></div>`;
+  }
+  let fpObs = null;
+  /** Linha do saldo mês a mês (SVG na largura do aparelho), com a leitura do mês ao tocar, passar o mouse ou usar as setas. */
+  function desenharPrevisao() {
+    if (fpObs) { fpObs.disconnect(); fpObs = null; }
+    const el = $f('fpGraf'), p = st.d && st.d.previsao;
+    if (!el || !p) return;
+    const pts = [{ mes: p.inicio.mes, saldo: p.inicio.saldo, planoSaldo: p.inicio.saldo, inicio: true }].concat(p.meses);
+    let sel = -1, larg = 0;
+    const pinta = () => {
+      const W = larg, H = 220, L = 46, R = 14, T = 26, B = 24, vals = pts.reduce((a, m) => a.concat(m.saldo, p.comecou ? m.planoSaldo : m.saldo), [0]);
+      const mx = Math.max(...vals), mn = Math.min(...vals), bruto = Math.max(1, mx - mn) / 5, pot = Math.pow(10, Math.floor(Math.log10(bruto))), passo = [1, 2, 2.5, 5, 10].map(k => k * pot).find(k => k >= bruto);
+      const topo = Math.ceil(mx / passo) * passo || passo, base = Math.floor(mn / passo) * passo;
+      const x = i => L + (W - L - R) * i / (pts.length - 1), y = v => T + (H - T - B) * (topo - v) / (topo - base), f = v => v.toFixed(1);
+      const eixo = v => v === 0 ? '0' : (v < 0 ? '−' : '') + (Math.abs(topo - base) >= 2000 ? num(Math.abs(v) / 1000, v % 1000 ? 1 : 0) + ' mil' : num(Math.abs(v), 0));
+      let g = '';
+      for (let v = base; v <= topo + passo / 100; v += passo) g += `<line x1="${L}" x2="${W - R}" y1="${f(y(v))}" y2="${f(y(v))}" stroke="var(--line${Math.abs(v) < passo / 100 ? '-strong' : ''})" stroke-width="1"/><text x="${L - 8}" y="${f(y(v) + 4)}" text-anchor="end">${eixo(Math.round(v))}</text>`;
+      const apertado = (W - L - R) / 12 < 27;
+      pts.forEach((m, i) => { g += `<text x="${f(x(i))}" y="${H - 5}" text-anchor="middle">${apertado ? MESES_C[+m.mes.slice(5) - 1].charAt(0) : MESES_C[+m.mes.slice(5) - 1].toLowerCase()}</text>`; });
+      const cam = k => pts.map((m, i) => (i ? 'L' : 'M') + f(x(i)) + ' ' + f(y(m[k]))).join('');
+      g += `<path d="${cam('saldo')}L${f(x(12))} ${f(y(0))}L${f(x(0))} ${f(y(0))}Z" fill="var(--primary)" opacity=".1"/>`;
+      if (p.comecou) g += `<path d="${cam('planoSaldo')}" fill="none" stroke="var(--text-soft)" stroke-width="1.5" stroke-dasharray="6 4"/>`;
+      g += `<path d="${cam('saldo')}" fill="none" stroke="var(--primary)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+      const bola = (i, r) => `<circle cx="${f(x(i))}" cy="${f(y(pts[i].saldo))}" r="${r}" fill="var(--primary)" stroke="var(--surface)" stroke-width="2"/>`;
+      if (sel >= 0) g += `<line x1="${f(x(sel))}" x2="${f(x(sel))}" y1="${T}" y2="${H - B}" stroke="var(--muted)" stroke-width="1"/>`;
+      const marcas = [pts.findIndex(m => m.mes === p.em6.mes), 12].filter((i, k, a) => i > 0 && a.indexOf(i) === k);
+      marcas.forEach(i => { g += bola(i, 5); if (sel < 0 && (i === 12 || i < 9)) {   // perto de dezembro os dois valores se encostariam
+        const desce = pts[i].saldo < pts[i - 1].saldo; g += `<text class="fp-rot" x="${f(i === 12 ? x(12) + 6 : x(i) + (desce ? 4 : -4))}" y="${f(y(pts[i].saldo) - 11)}" text-anchor="${i === 12 || !desce ? 'end' : 'start'}">${R0(pts[i].saldo)}</text>`; } });
+      if (sel >= 0) g += bola(sel, 6);
+      const m = pts[sel];
+      el.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">${g}</svg>` + (m ? `<div class="fp-dica"><b>${R0(m.saldo)}</b> no fim de ${nomeMes(m.mes)}${m.inicio ? '' : `<br>${m.sobra < 0 ? 'falta' : 'sobra'} ${R0(Math.abs(m.sobra))} no mês`}${p.comecou && !m.inicio ? `<br><i class="fp-key plano"></i>planejado ${R0(m.planoSaldo)}` : ''}</div>` : '');
+      const dica = el.querySelector('.fp-dica');
+      if (dica) { const w = dica.offsetWidth, cx = x(sel); dica.style.left = Math.max(0, Math.min(W - w, cx > W / 2 ? cx - w - 12 : cx + 12)) + 'px'; }
+    };
+    const escolhe = i => { if (i !== sel) { sel = i; pinta(); } };
+    const noDedo = e => { const c = el.getBoundingClientRect(); escolhe(Math.max(0, Math.min(12, Math.round((e.clientX - c.left - 46) / (larg - 60) * 12)))); };
+    el.onpointerdown = noDedo; el.onpointermove = noDedo;
+    el.onpointerleave = e => { if (e.pointerType === 'mouse') escolhe(-1); };
+    el.onblur = () => escolhe(-1);
+    el.onkeydown = e => { const k = { ArrowRight: 1, ArrowLeft: -1 }[e.key]; if (k) { e.preventDefault(); escolhe(sel < 0 ? (k > 0 ? 0 : 12) : Math.max(0, Math.min(12, sel + k))); } else if (e.key === 'Escape') escolhe(-1); };
+    if ($f('fpTab')) $f('fpTab').ontoggle = () => { st.prevAberta = $f('fpTab').open; };
+    const mede = () => { const w = Math.floor(el.clientWidth); if (w > 0 && w !== larg) { larg = w; pinta(); } };
+    mede(); fpObs = new ResizeObserver(mede); fpObs.observe(el);
+  }
+
   /* ---------- Planejamento ---------- */
   function telaPlanejamento() {
     const d = st.d, r = d.resumo, tops = d.categorias.filter(c => c.Tipo === 'despesa' && !c.PaiID && c.Ativo), orc = id => d.orcamentos.find(o => o.CategoriaID === id);
@@ -3721,6 +3795,7 @@ const ModFinancas = (() => {
     return `<div class="grade g3"><div class="stat fin-stat"><div class="rot">Pretende gastar</div><div class="val">${R$(totPlan)}</div><div class="dica">por mês, nas que entram na previsão</div></div>
         <div class="stat fin-stat"><div class="rot">Já gastou</div><div class="val ${totPlan && totGasto > totPlan ? 'negative' : ''}">${R$(totGasto)}</div><div class="dica">${mesNome(st.mes)}</div></div>
         <div class="stat fin-stat"><div class="rot">Ainda resta</div><div class="val positive">${R$(resta)}</div><div class="dica">${totPlan ? Math.round(totGasto / totPlan * 100) + '% do planejado usado' : 'nada planejado ainda'}</div></div></div>
+      ${previsaoCard(d.previsao)}
       <div class="in-grade" style="margin-top:14px"><div class="in-col">${passouCard(d)}
         <div class="in-card"><div class="in-card-cab"><span>Entra na previsão do mês</span><span>valor por mês</span></div>
           ${plan.map(linha).join('') || '<div class="vazio" style="padding:10px 0">Ponha um valor numa categoria abaixo e toque em "Só avisa quando passar" para ela entrar na previsão.</div>'}</div>
@@ -3777,7 +3852,7 @@ const ModFinancas = (() => {
     raiz.querySelectorAll('[data-cattipo]').forEach(b => b.onclick = () => { st.catTipo = b.dataset.cattipo; desenhar(); });
     raiz.querySelectorAll('[data-novacat]').forEach(b => b.onclick = () => formCategoria(null, b.dataset.novacat));
     raiz.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => formCategoria(cat(b.dataset.cat)));
-    ligarExtras();
+    ligarExtras(); desenharPrevisao();
   }
   const acharLanc = id => st.d.lancamentos.find(l => l.ID === id) || st.d.pendentes.vencidas.find(l => l.ID === id) ||
     st.d.cartoes.reduce((a, c) => a || c.faturaMes.itens.find(l => l.ID === id), null);
