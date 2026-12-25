@@ -630,6 +630,11 @@
   .in-hab-ic{width:30px;text-align:center;font-size:20px;flex:none;color:var(--primary)}
   .in-ag-hora{width:88px;flex:none;font-size:12px}
   .in-fin{cursor:pointer}
+  .in-livre .linhas{margin-top:12px;border-top:1px solid var(--line)}
+  .in-livre .linha-mini{font-size:14px;padding:8px 0}.in-livre .linha-mini:last-child{padding-bottom:0}
+  .in-livre .linha-mini span{min-width:0;color:var(--text-soft)}.in-livre .linha-mini small{display:block;font-size:12px;color:var(--muted);margin-top:1px}
+  .in-livre .linha-mini b{flex:none;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .in-livre .in-fin-obs{font-size:13px;line-height:1.45;color:var(--text-soft);margin-top:4px}.in-livre .in-fin-obs+.in-fin-obs{margin-top:6px}.in-livre .in-fin-obs b{white-space:nowrap}
   .in-fin-rot{font-size:12px;color:var(--muted);font-weight:600}
   .in-fin-saldo{font-size:28px;font-weight:700;letter-spacing:-.5px;margin:2px 0;white-space:nowrap;font-variant-numeric:tabular-nums}
   .in-fin-mini{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:14px}
@@ -826,8 +831,9 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.7.0';
+  const VERSAO_TELA = '1.8.0';
   const NOVIDADES = [
+    'Visão geral: quanto você pode gastar até a quinzena, pelas datas que você lançou. Soma o que tem nas contas com o que entra antes, tira as contas e faturas que vencem antes e separa o que precisa ficar guardado.',
     'Finanças › Planejamento: gráfico do ano que vem com quanto você vai ter em cada mês se cumprir o planejado, quanto terá daqui a 6 meses e no fim do ano. Quando o ano começar, ele compara o que aconteceu com o planejado.',
     'Finanças: quando uma compra passa do teto do planejado (comida e mercado, por exemplo), o app pergunta antes de salvar se o excesso sai do lazer ou da sobra, e mostra quanto resta em cada um. Vale para despesa, cartão e Pix.',
     'Finanças › Planejamento: cartão "Passou do teto" com as compras que passaram. Ali dá para escolher, ou trocar depois, de onde sai cada uma, inclusive as que vieram do banco.',
@@ -1335,6 +1341,8 @@ const ModInicio = (() => {
     raiz.innerHTML = `
       <div class="in-ola"><div class="eyebrow">${esc(datas.extenso(d.hoje))}</div><h2>${saudacao()}!</h2><div class="in-frase">${resumoFrase()}</div></div>
 
+      ${ateReceberHTML()}
+
       <div class="painel"><div class="painel-cab"><h2>Pede você hoje</h2>${nPede ? `<span class="tiny">${pl(nPede, 'aviso', 'avisos')}</span>` : ''}</div>
         ${pede ? `<div class="in-pede-lista">${pede}</div>` : `<div class="vazio">${ic('check')} Nada pendente agora.</div>`}
         ${d.alertas.length > 8 ? `<div class="tiny" style="margin-top:8px">+ ${pl(d.alertas.length - 8, 'outro aviso', 'outros avisos')}</div>` : ''}</div>
@@ -1370,6 +1378,32 @@ const ModInicio = (() => {
           ${d.projetos.map(p => `<div style="margin-bottom:12px"><b>${esc(p.Nome)}</b>${p.atrasadas ? ` <span class="selo erro">${pl(p.atrasadas, 'atrasada', 'atrasadas')}</span>` : ''}<div style="margin-top:4px">${barraProgresso(p.progresso, p.ritmo)}</div></div>`).join('') || '<div class="vazio">Nenhum projeto ativo.</div>'}</div>
       </div>`;
     ligar();
+  }
+
+  /** Quanto dá para gastar até a quinzena (v1.8.0): a conta vem pronta do servidor, aqui só mostra de onde saiu. */
+  function ateReceberHTML() {
+    const q = d.financas && d.financas.ateReceber;
+    if (!q) return '';
+    const R = v => 'R$ ' + Math.abs(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), dm = x => datas.br(x).slice(0, 5);
+    const quem = /^quinzena/i.test(q.nome) ? 'a quinzena' : q.salario ? 'o salário' : 'o próximo dinheiro', Quem = quem.slice(2, 3).toUpperCase() + quem.slice(3);
+    const nomes = l => l.slice(0, 2).map(m => esc(m.nome) + ' ' + dm(m.data)).join(', ') + (l.length > 2 ? ' e mais ' + (l.length - 2) : '');
+    const quando = q.esperando ? (q.dias === 0 && q.data === d.hoje ? Quem + ' é hoje e ainda não entrou' : Quem + ' era para ' + dm(q.data) + ' e ainda não entrou') : Quem + ' em ' + dm(q.data) + ' · ' + (q.dias === 1 ? 'falta 1 dia' : 'faltam ' + q.dias + ' dias');
+    const linha = (rot, sub, val, cls) => `<div class="linha-mini"><span>${rot}${sub ? `<small>${sub}</small>` : ''}</span><b class="${cls || ''}">${val}</b></div>`;
+    const folga = Math.round((q.livre - q.plano) * 100) / 100, obs = [];
+    if (q.livre > 0 && q.plano > 0) obs.push(folga >= 0 ? `Pelo planejado, você gasta <b>${R(q.plano)}</b> até lá e sobram <b>${R(folga)}</b> para guardar.` : `O planejado até lá é <b>${R(q.plano)}</b>: gaste <b>${R(folga)}</b> a menos para não faltar.`);
+    if (q.livre <= 0) obs.push(q.livre + q.guardar < 0 ? 'As contas até lá passam do que você tem. Evite gasto novo.' : 'Até lá o dinheiro dá, mas as contas logo depois vão precisar dele. Evite gasto novo.');
+    if (q.segurar) obs.push(q.segurar.valor > 0 ? `Até ${dm(q.segurar.ate)}, gaste no máximo <b>${R(q.segurar.valor)}</b>: tem conta vencendo antes de o dinheiro entrar.` : `Antes de ${dm(q.segurar.ate)} faltam <b>${R(q.segurar.valor)}</b> para as contas.`);
+    if (q.naoEntrou.length) obs.push(`${nomes(q.naoEntrou)} ainda não entrou, por isso não está na conta.`);
+    return `<div class="painel in-fin in-livre" data-ir="financas">
+      <div class="painel-cab"><h2>${q.livre < 0 ? 'Falta até ' : 'Pode gastar até '}${quem}</h2></div>
+      <div class="in-fin-rot">${quando}</div>
+      <div class="in-fin-saldo ${q.livre < 0 ? 'negative' : 'dinheiro'}">${R(q.livre)}</div>
+      ${obs.map(o => `<div class="in-fin-obs">${o}</div>`).join('')}
+      <div class="linhas">${linha('Nas contas hoje', '', (q.saldo < 0 ? '− ' : '') + R(q.saldo), q.saldo < 0 ? 'negative' : '')}
+        ${linha('Entra antes', q.entra.length ? nomes(q.entra) : 'nada previsto', q.entra.length ? '+ ' + R(q.entraTotal) : '—', q.entra.length ? 'positive' : '')}
+        ${linha('Vence antes', q.sai.length ? nomes(q.sai) : 'nenhuma conta ou fatura', q.sai.length ? '− ' + R(q.saiTotal) : '—', q.sai.length ? 'negative' : '')}
+        ${q.guardar > 0 ? linha('Guardar para depois', 'as contas logo depois passam do que vai entrar', '− ' + R(q.guardar), 'negative') : ''}</div>
+    </div>`;
   }
 
   /** Finanças num cartão só: saldo grande, três números do mês e a reserva. */
