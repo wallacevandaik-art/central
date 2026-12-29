@@ -34,6 +34,18 @@
   ],
   "shortcuts": [
     {
+      "name": "Lançamento por voz",
+      "short_name": "Por voz",
+      "url": "./?ir=inicio&acao=vozFab",
+      "icons": [
+        {
+          "src": "icone-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    },
+    {
       "name": "Marcar hábitos",
       "short_name": "Hábitos",
       "url": "./?ir=habitos",
