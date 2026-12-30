@@ -510,7 +510,7 @@
   .modal-acoes{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
   .folha{position:fixed;left:0;right:0;bottom:0;background:var(--sb-img);background-color:var(--sb-bg);border-top:1px solid var(--sb-line);border-radius:18px 18px 0 0;padding:14px 12px calc(14px + env(safe-area-inset-bottom));display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
   .folha .menu-item{flex-direction:column;gap:4px;text-align:center;font-size:12px;padding:12px 6px}
-  .avisos{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:8px;z-index:60;max-width:min(380px,calc(100vw - 36px))}
+  .avisos{pointer-events:none;position:fixed;right:18px;bottom:96px;display:flex;flex-direction:column;gap:8px;z-index:60;max-width:min(380px,calc(100vw - 36px))}
   .toast{background:var(--toast-bg);color:#F3F4F1;padding:11px 14px;border-radius:10px;font-size:14px;box-shadow:var(--shadow-lg);animation:entra .2s ease;border-left:4px solid var(--primary)}
   .toast.erro{border-left-color:#ef4444}.toast.ok{border-left-color:#22c55e}
   @keyframes entra{from{opacity:0;transform:translateY(6px)}}
@@ -720,7 +720,7 @@
   }
   @keyframes gaveta{from{transform:translateY(100%)}}
   @media(prefers-reduced-motion:reduce){.tela-entra,.modal,.carregando:before{animation:none}}
-  /* lançamento rápido por voz (v1.9.0) */
+  /* microfone (v1.9.0; todas as áreas desde a v1.10.0) */
   .voz-fab{position:fixed;right:16px;bottom:24px;z-index:45;width:58px;height:58px;border-radius:50%;border:0;background:var(--primary);color:var(--on-primary);display:flex;align-items:center;justify-content:center;box-shadow:var(--shadow-lg);cursor:pointer}
   .voz-fab .i{width:27px;height:27px}
   .voz-fab:active{transform:scale(.94)}
@@ -730,6 +730,18 @@
   .voz-rotulo{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:36px}
   .voz-exemplos{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
   .voz-previa{border:1px solid var(--line);border-radius:12px;padding:12px;margin-top:12px;background:var(--surface-2,var(--surface))}
+  .voz-entendi{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px}
+  .voz-entendi>b{display:flex;align-items:center;gap:8px;font-size:16px}
+  .voz-entendi>div{display:flex;gap:6px}
+  .voz-areas{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:10px}
+  .voz-areas .btn{min-height:52px;justify-content:flex-start;text-align:left}
+  .voz-ops{display:flex;flex-wrap:wrap;gap:6px}
+  .voz-ops .chip[aria-pressed=true]{background:var(--primary);border-color:var(--primary);color:var(--on-primary)}
+  .voz-item{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+  .voz-item:first-child{border-top:0}
+  .voz-item>span{flex:1 1 130px;min-width:0;overflow-wrap:anywhere}
+  .voz-item input{width:84px}
+  @media(min-width:861px){.voz-areas{grid-template-columns:repeat(3,minmax(0,1fr))}}
 </style>
 
 </head>
@@ -758,7 +770,7 @@
 
 <div id="camadaModal" class="camada hide" role="dialog" aria-modal="true"><div class="modal" id="modal"></div></div>
 <div id="mais" class="camada hide"><div class="folha" id="folhaMais"></div></div>
-<button class="voz-fab" id="vozFab" title="Lançamento rápido por voz" aria-label="Lançamento rápido por voz"></button>
+<button class="voz-fab" id="vozFab" title="Falar com a Central" aria-label="Falar com a Central"></button>
 <div id="avisos" class="avisos" aria-live="assertive"></div>
 <div id="atualizando" class="atualizando" aria-hidden="true"></div>
 
@@ -843,10 +855,12 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.9.1';
+  const VERSAO_TELA = '1.10.0';
   const NOVIDADES = [
+    'Microfone para o app inteiro: fale do seu jeito e ele descobre se é hábito ("fiz devocional e treinei"), tarefa ("me lembra de comprar cimento amanhã"), agenda ("reunião quinta às 15h"), gasto, cartão, receita, transferência, meta ("guardei 100 para a viagem"), trade, etapa de projeto ou revisão da semana. Também conclui tarefa ("terminei a caixaria"), fecha operação e abre telas ("abre a agenda").',
+    'Microfone: quando não entende para onde vai, ele pergunta com botões em vez de chutar. Dá para tocar na área ou responder falando ("é tarefa"). Se ele entendeu errado, toque em "Não é isso".',
+    'Microfone: "paguei a luz" dá baixa na conta que já estava prevista no mês, em vez de lançar outra. Compra no cartão e parcelada também entra por ele.',
     'Microfone: dá para falar quantas vezes quiser. Se não quiser o que falou, toque em "Apagar" ou em "Falar de novo". Também entende melhor datas ("paguei a luz dia 20"), centavos falados ("cinquenta e nove e noventa") e a categoria, e pergunta de onde sai o dinheiro quando a compra passa do teto.',
-    'Lançamento rápido por voz: toque no microfone e fale, por exemplo, "gastei 80 reais de cimento hoje", "recebi 500 do cliente", "tarefa amanhã comprar parafuso" ou "estou vendido no USTEC, operação shortada, preço batendo na média de 200". O app entende tipo, valor, data e, no trading, ativo, direção, entrada, stop, alvo e lote (inclusive número falado por extenso), mostra tudo para você conferir e só salva depois da sua confirmação. Também dá para digitar a frase.',
     'Visão geral: quanto você pode gastar até a quinzena, pelas datas que você lançou. Soma o que tem nas contas com o que entra antes, tira as contas e faturas que vencem antes e separa o que precisa ficar guardado.',
     'Finanças › Planejamento: gráfico do ano que vem com quanto você vai ter em cada mês se cumprir o planejado, quanto terá daqui a 6 meses e no fim do ano. Quando o ano começar, ele compara o que aconteceu com o planejado.',
     'Finanças: quando uma compra passa do teto do planejado (comida e mercado, por exemplo), o app pergunta antes de salvar se o excesso sai do lazer ou da sobra, e mostra quanto resta em cada um. Vale para despesa, cartão e Pix.',
@@ -1251,11 +1265,10 @@ const Central = (() => {
       <small>${esc(i.rotulo)}</small></div>`; }).join('')}</div>`;
   }
 
-  /* ---------- lançamento rápido por voz/texto (v1.9.0) ----------
-     Fala ou digita uma frase ("gastei 80 de cimento hoje"); o app interpreta
-     tipo, valor, data e descrição aqui mesmo, sem servidor novo, mostra a
-     prévia editável e só grava depois da confirmação, pelas ações que já
-     existem (fin.lancar / tarefas.salvar). */
+  /* ---------- microfone: fala ou texto para qualquer área do app ----------
+     A frase é interpretada aqui mesmo (sem serviço pago): vozInterpretar diz a área e tira os campos;
+     em vozAbrir, "telas" mostra uma conferência por área e grava pelas ações que já existem.
+     Sem certeza da área, pergunta em vez de chutar. */
   const vozNorm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   /** "26.537,42" · "26537.42" · "1.500" (mil) → número, ou null */
   function vozNum(s) {
@@ -1363,37 +1376,215 @@ const Central = (() => {
       aproximado: /\be tanto\b|mais ou menos|por ai|aproximad/.test(f),
       setup: mm ? 'Preço na média móvel de ' + mm[1] : '' };
   }
-  /** Interpreta a frase. Devolve { tipo: despesa|receita|tarefa, valor, data, descricao }. */
-  function vozInterpretar(frase, hoje) {
-    hoje = hoje || estado.hoje || datas.hojeLocal();
+  /* ---------- para onde vai a frase (v1.10.0) ----------
+     O microfone conhece todas as áreas do app. Quando a frase não deixa claro, devolve "duvida"
+     com as áreas mais prováveis, e a tela pergunta em vez de chutar. */
+  const VOZ_TIPOS = { habito: 'Hábito', tarefa: 'Tarefa', compromisso: 'Agenda', despesa: 'Gasto', cartao: 'Gasto no cartão', receita: 'Receita',
+    transferencia: 'Transferência', meta: 'Meta', trading: 'Trade novo', fechar: 'Fechar trade', concluir: 'Concluir tarefa', etapa: 'Etapa de projeto', revisao: 'Revisão da semana' };
+  const VOZ_MODULOS = [[/\b(visao geral|inicio|resumo)\b/, 'inicio'], [/\bhabitos?\b/, 'habitos'], [/\b(financ\w+|gastos?|gastei|gastar|saldo|cart(ao|oes)|faturas?|planejamento|dinheiro|conta|contas)\b/, 'financas'],
+    [/\b(trad\w+|operac\w+)\b/, 'trading'], [/\b(agenda|calendario|compromissos?|reuni\w+)\b/, 'agenda'], [/\btarefas?\b/, 'tarefas'], [/\bmetas?\b/, 'metas'], [/\bprojetos?\b/, 'projetos'],
+    [/\brevisao\b/, 'revisao'], [/\brelatorios?\b/, 'relatorios'], [/\b(config\w+|categorias?|backup)\b/, 'config']];
+  // [nome do hábito, jeito certo de dizer que fez, jeito que pode ser outra coisa]
+  const VOZ_HABITOS = [
+    [/trein|academ|muscul|exerc/, /\b(treinei|treino|malhei|fiz academia|fui (?:na|a|pra|para)(?: a)? academia)\b/, /\b(treinar|academia|musculacao|corri|corrida|caminhei|exercicios?)\b/],
+    [/leitura|\bler\b|livro/, /\b(?:leitura\b|li (\d+ )?(?:paginas?|\d+min|por|um livro|o livro|meu livro)\b|li$)/, /\b(li|lendo|livro|paginas?)\b/],
+    [/devoc|orac|orar|bibli/, /\b(devocional|devocao)\b/, /\b(orei|oracao|biblia)\b/],
+    [/tra[iy]?der|trading/, /\btra[iy]?der\b/, /\b(trades?|trading|operei)\b/],
+    [/estud/, /\bestudei\b/, /\bestud(o|ar|ando)\b/], [/medit/, /\bmeditei\b/, /\bmedit\w+\b/], [/agua/, /\b(bebi|tomei)\b.*\bagua\b/, /\bagua\b/]
+  ];
+  /** Letras diferentes entre duas palavras (o reconhecedor erra um pouco). */
+  function vozDistancia(a, b) {
+    let l = Array.from({ length: b.length + 1 }, (_, i) => i);
+    for (let i = 1; i <= a.length; i++) { const n = [i]; for (let j = 1; j <= b.length; j++) n[j] = Math.min(l[j] + 1, n[j - 1] + 1, l[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); l = n; }
+    return l[b.length];
+  }
+  /** Hábitos citados: [{ h, certo, status: feito|nao_feito, minutos }]. Entende "fiz o devocional e não treinei". */
+  function vozHabitos(f, habitos) {
+    const g = f.replace(/\b_as\s+\d{1,2}\S*(\s+h\w*)?/g, ' ').replace(/\bnem\b/g, 'e nao').replace(/\bmeia hora\b/g, '30min')
+      .replace(/\b(uma|\d{1,2})\s*(?:h|hs|horas?)\b(?:\s+e\s+(meia|\d{1,2})(?:\s*min\w*)?)?/g, (m, h, e) => (h === 'uma' ? 1 : +h) * 60 + (e === 'meia' ? 30 : +(e || 0)) + 'min').replace(/\b(\d{1,3})\s*min\w*/g, '$1min');
+    const out = [];
+    let negou = false;
+    g.split(/\s+(?:e|mas|porem|so que|tambem)\s+/).forEach(parte => {
+      const verbo = /\b(fiz|nao|marc\w*|marqu\w*|treinei|li|orei|malhei|estudei|consegui)\b/.test(parte), min = parte.match(/\b(\d{1,3})min\b/);
+      if (verbo) negou = /\bnao\b/.test(parte);
+      const palavras = parte.split(' ');
+      habitos.forEach(h => {
+        const nome = vozNorm(h.Nome).trim(), folga = nome.length >= 7 ? 2 : nome.length >= 5 ? 1 : 0, reg = VOZ_HABITOS.find(r => r[0].test(nome));
+        const dito = (' ' + parte + ' ').indexOf(' ' + nome + ' ') >= 0 || (nome.indexOf(' ') < 0 && palavras.some(w => w.length >= 5 && vozDistancia(w, nome) <= folga));
+        const certo = dito || !!(reg && reg[1].test(parte));
+        if (!certo && !(reg && reg[2].test(parte))) return;
+        const ja = out.find(x => x.h.ID === h.ID), novo = { h, certo, status: negou ? 'nao_feito' : 'feito', minutos: min && !negou ? +min[1] : null };
+        if (!ja) out.push(novo); else if (novo.certo && !ja.certo) Object.assign(ja, novo);
+      });
+    });
+    return out.some(x => x.certo) ? out.filter(x => x.certo) : out;
+  }
+  /** Hora falada: "às 15h", "15:30", "às 3 da tarde", "das 14 às 16". Devolve { hora, fim, trecho } ou null. */
+  function vozHora(f, solta) {
+    const re = /(^|\s)(?:(ate _?as|_as|pelas|das|as|ate)\s+)?(\d{1,2})(?:(\s?h(?:s|rs)?|\s+horas?)(?:\s?(?:e\s+)?(\d{2}|meia)(?=\s|$))?|:(\d{2})(?:\s?h(?:s|rs)?)?|,(\d{2})|\s+e\s+(meia|\d{2}))?(?:\s+em ponto)?(?:\s+d[ae]\s+(manha|madrugada|tarde|noite))?(?=\s|$)/g;
+    const l = []; let m;
+    while ((m = re.exec(f))) {
+      const min = m[5] || m[6] || m[7] || m[8] || '', per = m[9] || '', curto = m[4] && /^\s?h(s|rs)?$/.test(m[4]); let h = +m[3]; const mi = min === 'meia' ? 30 : +(min || 0);
+      if (h > 23 || mi > 59) continue;
+      if (/tarde|noite/.test(per) && h < 12) h += 12; else if (/manha|madrugada/.test(per) && h === 12) h = 0; else if (!per && h >= 1 && h <= 5) h += 12;   // "às 3" é de tarde
+      l.push({ pre: m[2] || '', hora: String(h).padStart(2, '0') + ':' + String(mi).padStart(2, '0'), i: m.index + m[1].length, f: re.lastIndex,
+        prova: /_as|pelas/.test(m[2] || '') || curto || !!m[6] || !!per || !!(solta && (m[2] === 'as' || m[4])) });
+    }
+    const k = l.findIndex((x, i) => x.prova || (x.pre === 'das' && l[i + 1] && /as$/.test(l[i + 1].pre)));
+    if (k < 0) return null;
+    const a = l[k], b = l[k + 1], par = b && /as$|^ate/.test(b.pre) && b.pre !== 'das' && b.i - a.f <= 1 && b.hora > a.hora;
+    return { hora: a.hora, fim: par ? b.hora : '', trecho: f.slice(a.i, par ? b.f : a.f) };
+  }
+  /** Itens da lista cujo nome combina com a frase, do mais parecido para o menos. */
+  function vozParecidos(f, lista, campo) {
+    const raizes = t => vozNorm(t).split(/[^a-z0-9]+/).filter(w => w.length >= 4 && !/^(tarefas?|etapas?|projetos?|terminei|conclu\w+|finaliz\w+|acabei|complet\w+|feit[oa]|pront[oa]|hoje|ontem|para|pela|pelo|como|esta|fazer|marc\w+|aquela|minha)$/.test(w)).map(w => w.slice(0, 5));
+    const ditas = [...new Set(raizes(f))];
+    if (!ditas.length) return [];
+    return lista.map(x => { const r = raizes(x[campo]); return { x, nota: ditas.filter(w => r.indexOf(w) >= 0).length / ditas.length }; }).filter(o => o.nota >= .5).sort((a, b) => b.nota - a.nota).map(o => o.x);
+  }
+  /** Contas do banco citadas: { de, para, outras } */
+  function vozContas(f, contas) {
+    const r = { de: null, para: null, todas: [] };
+    contas.forEach(c => {
+      const m = f.match(new RegExp('(?:^|\\s)((?:(?:para|pra|pro|ao|do|da|de|no|na|pelo|pela|com|o|a|minha|conta|saiu)\\s+)*)' + vozNorm(c.Nome).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)'));
+      if (!m) return;
+      r.todas.push(c);
+      if (/\b(para|pra|pro|ao)\b/.test(m[1])) r.para = c; else r.de = c;
+    });
+    return r;
+  }
+  /** Interpreta a frase. ctx = { habitos, tarefas, metas, contas } (o que o app já sabe) e tipo, quando ele já escolheu a área.
+      Devolve { tipo, valor, data, hora, descricao... }. */
+  function vozInterpretar(frase, hoje, ctx) {
+    hoje = hoje || estado.hoje || datas.hojeLocal(); ctx = ctx || {};
     const limpa = String(frase || '').normalize('NFC').replace(/[.,;:!?]+(?=\s|$)/g, ' ').replace(/[“”"]/g, ' ').replace(/\s+/g, ' ').trim();
-    let f = vozNumeros(limpa);
-    const ehTrade = /\b(short|shortado|shortada|long|vendido|vendida|comprado|comprada|operacao|trade|trading|setup|stop|alvo)\b/.test(f) || /media (movel )?(de )?(9|20|50|200)\b/.test(f) ||
-      /\b(ustec|usatec|nasdaq|us ?100|xau ?usd|eur ?usd|gbp ?usd|btc ?usd|mini ?(indice|dolar))\b/.test(f);
-    const ehTarefa = /^\s*(me )?(tarefa|lembra|lembre|lembrar|lembrete|anota|anote|preciso|tenho que)\b/.test(f) || /\b(tarefa|me lembr[ae])\b/.test(f);
-    const ehReceita = /\b(recebi|ganhei|entrou|caiu|salario|pagamento recebido|vendi)\b/.test(f);
-    const passou = /\b(gastei|paguei|comprei|almocei|jantei|lanchei|recebi|ganhei|entrou|caiu|vendi|mandei|transferi|fiz|foi|custou|passad[ao])\b/.test(f);
-    const vira = /\b(vou|vai|vence|vencimento|a pagar|para pagar|pra pagar|falta pagar|que vem|proxim[ao])\b/.test(f);
-    const d = vozData(f, hoje, ehTrade ? -1 : ehTarefa || vira ? 1 : passou ? -1 : 0);
+    const marcada = limpa.replace(/(^|\s)[àáÀÁ][sS](?=\s)/g, '$1_as').replace(/(^|\s)([àa]o? )?meio[ -]dia(?=\s|$)/gi, '$1_as 12h').replace(/(^|\s)(à )?meia[ -]noite(?=\s|$)/gi, '$1_as 0h').replace(/(^|\s)_as uma(?=\s|$)/g, '$1_as 1');   // "às" é hora; "as" pode ser artigo
+    let f = vozNumeros(marcada);
+    const base = vozNorm(marcada), tem = re => re.test(f);
+    const p = { tipo: 'duvida', valor: null, data: hoje, hora: '', horaFim: '', descricao: '', provaveis: [] }, vai = (tipo, mais) => Object.assign(p, { tipo }, mais);
+    const so = ctx.tipo || '';   // a área já foi escolhida: só falta tirar da frase os campos dela
+    const modulo = () => (VOZ_MODULOS.find(m => m[0].test(f)) || [])[1] || '';
+
+    // abrir uma tela, perguntar, cadastrar algo novo
+    if (!so && tem(/^(abr[ae]|abrir|mostr[ae]|mostrar|ir para|va para|vai (para|pra))\b/) && modulo()) return vai('abrir', { modulo: modulo() });
+    if (!so && tem(/^(quanto|quantos|quantas|qual|quais|o que|que horas|como (esta|estao|foi|ta|vai))\b/)) return vai('pergunta', { modulo: modulo() || (tem(/\bposso gastar\b/) ? 'inicio' : '') });
+    const novo = !so && f.match(/\b(?:nov[oa]|cri[ae]r?|cadastr\w+|adicion\w+)\s+(?:um |uma |o |a )?(?:nov[oa] )?(habito|meta|projeto)\b(?:\s+(?:de|do|da|para|pra|chamad[oa]))*\s*(.*)$/);
+    if (novo) { const i = base.lastIndexOf(novo[2]); return vai('novo', { modulo: { habito: 'habitos', meta: 'metas', projeto: 'projetos' }[novo[1]], descricao: i >= 0 && novo[2] ? vozAcentos(novo[2], limpa) : '' }); }
+
+    const dinheiro = tem(/r\$|\d\s*(?:reais|real|contos?|pilas?)\b/), gastou = tem(/\b(gastei|gastos?|paguei|comprei|custou|despesas?|almocei|jantei|lanchei)\b/);
+    const ativo = tem(/\b(ustec|usatec|nasdaq|us ?100|xau ?usd|eur ?usd|gbp ?usd|btc ?usd|mini ?(indice|dolar))\b/);
+    const operou = ativo || (!dinheiro && (tem(/\b(short|shortad[oa]|long|vendid[oa]|comprad[oa]|operacao|trades?|trading|setup|stop|stopei|stopou|alvo)\b/) || tem(/media (movel )?(de )?(9|20|50|200)\b/) || tem(/\d\s*(lotes?|contratos)\b/)));
+    const lembrar = tem(/^\s*(?:me )?(?:lembr\w+|preciso|tenho que|nao (?:posso |me deixa )?esquecer)\b/) || tem(/\b(tarefas?|me lembr[ae])\b/), anotar = tem(/^\s*anot[ae]\b/);
+    const passou = gastou || tem(/\b(recebi|ganhei|entrou|caiu|vendi|mandei|transferi|passei|guardei|poupei|juntei|fiz|foi|passad[ao]|terminei|conclui|treinei|li|orei|malhei|fechei|encerrei)\b/);
+    const vira = tem(/\b(vou|vai|vence|vencimento|a pagar|para pagar|pra pagar|falta pagar|que vem|proxim[ao])\b/);
+
+    // hábito: "marca o devocional", "fiz devocional e treinei 40 minutos", "não treinei ontem"
+    const dito = tem(/\bhabitos?\b/), achados = vozHabitos(f, ctx.habitos || []), dHab = vozData(f, hoje, -1);
+    const sinal = tem(/\b(marc\w*|marqu\w*|desmarc\w*|fiz|feit[oa]|cumpri\w*|conclu\w+|terminei|acabei|complet\w+|finaliz\w+|realizei|registr\w+|consegui|nao|treinei|li|orei|malhei|estudei|meditei|corri|caminhei|bebi|tomei|fui)\b/) || f.split(' ').length <= 4;
+    const soTrade = achados.length && achados.every(a => /tra[iy]?der|trading/.test(vozNorm(a.h.Nome)));
+    const futuro = dHab.data > hoje || tem(/\b(amanha|que vem|proxim[ao])\b/);
+    if (so === 'habito') return vai(so, { data: dHab.data > hoje ? hoje : dHab.data, habitos: achados });
+    if (!so && (dito || (achados.length && sinal && !dinheiro && !gastou && !futuro && !(lembrar && !dito) && !(soTrade && (ativo || tem(/\b(stop|alvo|short|vendid[oa]|comprad[oa]|fechei|entrei)\b/) || tem(/\d{3}/)))))) {
+      if (soTrade && !dito && !achados[0].certo) return vai('duvida', { provaveis: ['habito', 'trading'], data: dHab.data > hoje ? hoje : dHab.data, habitos: achados });
+      return vai('habito', { data: dHab.data > hoje ? hoje : dHab.data, habitos: achados, desmarcar: tem(/\bdesmarc\w*|\btir[ae]r? a marca\b/) });
+    }
+
+    if (so ? so === 'revisao' : tem(/\brevisao da semana\b/) || tem(/\b(vitorias?|foco|nota|melhorar)\b.*\bsemana\b/) || tem(/\bminha semana foi\b/)) {
+      const campo = tem(/\bfoco\b/) ? 'Foco' : tem(/\bmelhorar\b/) ? 'Melhorar' : tem(/\bnota\b/) ? 'Nota' : tem(/\bvitorias?\b/) ? 'Vitorias' : '', n = campo === 'Nota' && f.match(/\b([1-5])\b/);
+      return vai('revisao', { campo, nota: n ? n[1] : '', descricao: vozFrase(base.replace(/^.*?\b(?:revisao da semana|semana(?: que vem)?(?: foi| e| vai ser)?|vitorias?|melhorar)\b/, ' '), limpa) });
+    }
+
+    // trading
+    const fechou = tem(/\b(fechei|encerrei|zerei|sai|saiu|stopei|stopou|estopou|fechar|encerrar|bateu|pegou)\b/), entrou = tem(/\b(entrei|entrada|vendid[oa]|comprad[oa]|vendi|comprei|estou|short\w*)\b/);
+    if (so ? so === 'trading' || so === 'fechar' : operou && !(lembrar && !ativo)) {
+      const dT = vozData(f, hoje, -1), t = vozTrade(limpa);
+      if (so ? so === 'fechar' : fechou && !entrou) return vai('fechar', Object.assign({ data: dT.data }, t, { noStop: tem(/\b(stop\w*|estop\w*)\b/), noAlvo: tem(/\balvo\b/) }));
+      return vai('trading', Object.assign({ data: dT.data, obs: String(frase || '').trim() }, t));
+    }
+
+    const agendar = tem(/\b(reuniao|reunioes|compromisso|agend\w+|calendario|consulta|dentista|encontro|visita|aniversario|audiencia|entrevista|culto|missa|ensaio|casamento|vistoria|cirurgia|exame|viagem)\b/);
+    const h = vozHora(f, agendar || lembrar);
+    const d = vozData(f, hoje, so ? (/tarefa|compromisso|etapa/.test(so) ? 1 : -1) : lembrar || vira || (agendar && !passou) || (h && !passou) ? 1 : passou ? -1 : 0);
+    p.data = d.data; if (h) { p.hora = h.hora; p.horaFim = h.fim; }
     const escapar = x => x.replace(/[.*+?^${}()|[\]\\\/]/g, '\\$&');
-    const tirar = (txt, x) => x ? txt.replace(new RegExp('(^|\\s)(?:(?:de|por|em|a|n[oa]|foi|custou)\\s+)?' + escapar(x) + '(?=\\s|$)'), ' ') : txt;
-    if (ehTrade) return Object.assign({ tipo: 'trading', valor: null, data: d.data, descricao: '', obs: String(frase || '').trim() }, vozTrade(limpa));
-    // a data sai antes de procurar o valor: "paguei a luz dia 20" não é R$ 20
-    f = tirar(f, d.trecho);
-    if (!ehTarefa) f = f.replace(/\b(\d+)\s+e\s+(\d{2})\b(?!\s*(?:reais|real|x))/, '$1,$2');   // "59 e 90"
-    const v = vozValor(f);
-    const base = vozNorm(limpa);
-    let desc = ehTarefa ? (!d.trecho || base.indexOf(d.trecho) >= 0 ? tirar(base, d.trecho) : f) : v ? tirar(f, v.trecho) : f;
-    desc = ehTarefa ? desc.replace(/\b(?:tarefa|(?:me )?lembr(?:a|e|ar|ete)|anot[ae]|preciso|tenho que)\b/, ' ')
-      : desc.replace(/\b(?:vou|a|para|pra|falta) pagar\b/, ' ').replace(/\b(?:gastei|paguei|comprei|recebi|ganhei|entrou|caiu|vendi|reais|real|r\$)(?=\s|$)/g, ' ').replace(/\balmocei\b/, 'almoço').replace(/\bjantei\b/, 'jantar').replace(/\blanchei\b/, 'lanche');
-    const SOLTAS = '(?:de|do|da|dos|das|no|na|nos|nas|em|por|com|pra|para|pro|o|a|os|as|um|uma|e|foi|que|me)';
-    desc = desc.replace(/\s+/g, ' ').trim().replace(new RegExp('^(?:' + SOLTAS + '\\s+)+'), '').replace(new RegExp('(?:\\s+' + SOLTAS + ')+$'), '');
-    if (new RegExp('^' + SOLTAS + '$').test(desc)) desc = '';
-    // devolve os acentos e as maiúsculas do jeito que foi falado
+    const tirar = (txt, x) => x ? txt.replace(new RegExp('(^|\\s)(?:(?:de|por|em|a|n[oa]|foi|custou|para|pra)\\s+)?' + escapar(x) + '(?=\\s|$)'), ' ') : txt;
+    // título de tarefa e compromisso: a frase como foi falada, sem a data, a hora e o "me lembra"
+    const trechos = [h && h.trecho, d.trecho].filter(Boolean), titulo = re => {
+      let t = trechos.every(x => base.indexOf(x) >= 0) ? base : f; trechos.forEach(x => t = tirar(t, x));
+      t = t.replace(/\b(?:(?:coloc|bot|pon|poe|adicion|registr|anot|marc|marqu|cri|lanc)\w*\s+)?(?:isso |ai )?(?:n[ao]s?|como|em|pra|para)\s+(?:a |o |minha )?(?:agenda|calendario|tarefas?|lista de tarefas)\b/, ' ');
+      return vozFrase(t.replace(/\s+/g, ' ').trim().replace(re, ' '), limpa);
+    };
+    const VERBO_TAREFA = /^(?:(?:nova|uma|criar?|crie|adicion\w+|coloc\w+|bot[ae]|anot[ae]|ai|que|vou|tarefas?|(?:me )?lembr\w+|preciso|tenho que|nao (?:posso |me deixa )?esquecer|de|para|pra)\s+)+|\btarefa\b/;
+    const VERBO_AGENDA = /^(?:(?:(?:coloc|bot|marc|marqu|agend|cri|adicion|anot|registr)\w*|ai|um|uma|tenho|tem|vou ter|vai ter|teremos|novo|compromisso|de|que)\s+)+/;
+    // a data e a hora saem antes de procurar o valor: "paguei a luz dia 20" não é R$ 20
+    trechos.forEach(x => f = tirar(f, x));
+    f = f.replace(/\s+/g, ' ').trim();
+    const parcelas = f.match(/\b(\d{1,2}) ?(?:x|vezes|parcelas)\b(?:\s+de\s+(?:r\$ ?)?(\d[\d.]*(?:,\d{1,2})?))?/);
+    let fv = f.replace(/\b(\d+)\s+e\s+(\d{2})\b(?!\s*(?:reais|real|x|vezes|min))/, '$1,$2');   // "59 e 90"
+    if (parcelas) fv = tirar(fv, parcelas[0]);
+    let v = vozValor(fv.replace(/\b\d+\s*(?:min\w*|horas?|paginas?|metros?|quilos?|kg|sacos?|unidades?)\b/g, ' '));
+    if (parcelas && parcelas[2]) v = { valor: Math.round(vozNum(parcelas[2]) * +parcelas[1] * 100) / 100, trecho: '' };
+    p.valor = v ? v.valor : null;
+    const compra = () => vozFrase((v ? tirar(fv, v.trecho) : fv).replace(/\b(?:(?:vou|a|para|pra|falta) )?pagar\b/, ' ').replace(/^(?:me )?(?:lembr\w+|preciso|tenho que|tarefas?)\b/, ' ').replace(/\b(?:gastei|gasto|paguei|comprei|recebi|ganhei|entrou|caiu|vendi|transferi|mandei|passei|guardei|poupei|juntei|anot[ae]|lanc[ae]|despesa|receita|reais|real|r\$)(?=\s|$)/g, ' ')
+      .replace(/\b(?:no|com o|com) (?:cartao(?: de credito)?|credito)\b/, ' ').replace(/\balmocei\b/, 'almoço').replace(/\bjantei\b/, 'jantar').replace(/\blanchei\b/, 'lanche'), limpa);
+
+    const cs = vozContas(f, ctx.contas || []), metas = ctx.metas || [];
+    const metaDita = () => ({ meta: (metas.find(m => vozNorm(m.Nome).split(' ').some(w => w.length >= 4 && tem(new RegExp('\\b' + escapar(w) + '\\b')))) || (metas.length === 1 ? metas[0] : {})).ID || '',
+      total: tem(/\b(total|ao todo|ja tenho|ja juntei|estou com|esta com|esta em)\b/) });
+    if (so) {
+      if (so === 'concluir') return vai(so, { itens: vozParecidos(f, ctx.tarefas || [], 'Titulo') });
+      if (so === 'meta') return vai(so, metaDita());
+      if (so === 'transferencia') return vai(so, { de: cs.de ? cs.de.ID : '', para: cs.para ? cs.para.ID : '' });
+      if (/^(despesa|receita|cartao)$/.test(so)) return vai(so, { descricao: compra(), parcelas: parcelas ? +parcelas[1] : 1 });
+      return vai(so, { data: so === 'etapa' && !d.trecho ? '' : d.data, descricao: titulo(so === 'compromisso' ? VERBO_AGENDA : VERBO_TAREFA) });
+    }
+    // terminou uma tarefa que está na lista
+    const tarefas = ctx.tarefas || [], terminou = tem(/\b(conclui\w*|terminei|finalizei|acabei|completei|feit[oa]|pront[oa]|entreguei|resolvi|fiz)\b/);
+    if (tem(/\betapa\b/) && terminou) return vai('etapaFeita', { descricao: f });
+    if (terminou && !gastou && !dinheiro) {
+      const iguais = vozParecidos(f, tarefas, 'Titulo');
+      if (iguais.length || tem(/\btarefas?\b/)) return vai('concluir', { itens: iguais });
+    }
+    // o nome do projeto escolhe o projeto na conferência; não fica no nome da etapa
+    if (tem(/\betapa\b/)) return vai('etapa', { data: d.trecho ? d.data : '', descricao: vozFrase(vozNorm(titulo(/^(?:(?:nova|uma|criar?|crie|adicion\w+|coloc\w+|etapa|de|do|no|para)\s+)+|\betapa\b/)).replace(/^(?:projeto|obra) (?:d[aeo]s? )?[a-z]+ /, ' '), limpa) });
+    p.descricao = titulo(VERBO_TAREFA);
+    if (lembrar) return vai('tarefa');
+    // "pagamento de fatura" tem tela própria, para não contar a compra duas vezes
+    if (tem(/\bfaturas?\b/) && tem(/\b(paguei|pagar|pagamento)\b/)) return vai('abrir', { modulo: 'financas', motivo: 'O pagamento da fatura é feito na tela do cartão, para as compras não contarem duas vezes.' });
+
+    // dinheiro
+    if (tem(/\b(guardei|poupei|juntei|economizei|guardar|juntar)\b/) || (tem(/\bmetas?\b/) && v)) {
+      const m = metaDita();
+      if (v || m.meta) return vai('meta', m);
+    }
+    if (tem(/\b(transfer\w+)\b/) || (tem(/\b(mandei|passei|joguei|coloquei|movi)\b/) && (cs.todas.length > 1 || cs.para) && v)) return vai('transferencia', { de: cs.de ? cs.de.ID : '', para: cs.para ? cs.para.ID : '', descricao: '' });
+    const recebeu = tem(/\b(recebi|ganhei|entrou|caiu|vendi|receita|salario|quinzena|reembolso|me (?:pagou|pagaram|mandou|devolveu))\b/) && !gastou;
+    if (recebeu && (v || tem(/\b(salario|quinzena|receita|reembolso)\b/)) && !lembrar) return vai('receita', { descricao: compra() });
+    const noCartao = (tem(/\bcartao\b|\bcredito\b/) && !tem(/\bdebito\b/)) || !!parcelas;
+    if (gastou || dinheiro) {
+      if (agendar && h && !gastou) return vai('duvida', { provaveis: ['compromisso', 'despesa'] });
+      return vai(noCartao ? 'cartao' : 'despesa', { descricao: compra(), parcelas: parcelas ? +parcelas[1] : 1 });
+    }
+
+    if (v && tem(/\bpagar\b/)) return vai(noCartao ? 'cartao' : 'despesa', { descricao: compra(), parcelas: 1 });   // "vou pagar 120 de internet dia 10"
+    // agenda e tarefa pelo jeito da frase
+    if (agendar || h) return vai('compromisso', { descricao: titulo(VERBO_AGENDA) });
+    if (tem(/^(?:anot[ae] (?:ai )?|vou |vai |a |para |pra )*(?!(?:jantar|celular|lugar|acucar|mulher|colher|talher|particular|familiar|regular)\b)[a-z]{3,}(?:ar|er|ir|por)\b/)) return vai(v && noCartao ? 'cartao' : 'tarefa');
+    const conhecida = VOZ_CATEGORIAS.some(c => c[0].test(f));
+    if (v && conhecida) return vai(noCartao ? 'cartao' : 'despesa', { descricao: compra(), parcelas: 1 });
+    if (anotar) return vai('tarefa');
+    return vai('duvida', { provaveis: v ? ['despesa', 'receita'] : d.trecho && d.data >= hoje ? ['tarefa', 'compromisso'] : conhecida ? ['despesa', 'tarefa'] : ['tarefa', 'compromisso', 'habito'] });
+  }
+  /** Tira as palavras soltas das pontas e devolve os acentos e as maiúsculas do jeito que foi falado. */
+  function vozFrase(t, limpa) {
+    const S = '(?:de|do|da|dos|das|no|na|nos|nas|em|por|com|pra|para|pro|o|a|os|as|_as|um|uma|e|foi|que|me|ai|la|isso|hoje)';
+    t = t.replace(/\s+/g, ' ').trim().replace(new RegExp('^(?:' + S + '\\s+)+'), '').replace(new RegExp('(?:\\s+' + S + ')+$'), '');
+    return new RegExp('^' + S + '$').test(t) ? '' : vozAcentos(t, limpa);
+  }
+  function vozAcentos(t, limpa) {
     const orig = new Map(); limpa.split(' ').forEach(w => { if (!orig.has(vozNorm(w))) orig.set(vozNorm(w), w); });
-    desc = desc.split(' ').map(w => orig.get(w) || w).join(' ');
-    if (/^[^\sA-Z]+(\s|$)/.test(desc)) desc = desc.charAt(0).toUpperCase() + desc.slice(1);   // "iFood" fica como é
-    return { tipo: ehTarefa ? 'tarefa' : ehReceita ? 'receita' : 'despesa', valor: v ? v.valor : null, data: d.data, descricao: desc };
+    t = t.split(' ').map(w => w === '_as' ? 'às' : orig.get(w) || w).join(' ');
+    return /^[^\sA-Z]+(\s|$)/.test(t) ? t.charAt(0).toUpperCase() + t.slice(1) : t;   // "iFood" fica como é
   }
   // [palavras da frase, nomes de categoria do mais específico para o mais geral]
   const VOZ_CATEGORIAS = [
@@ -1433,10 +1624,38 @@ const Central = (() => {
     }
     return '';
   }
-  let vozFin = null;
-  function vozDadosFin() {
-    if (!vozFin) { const p = vozFin = api('fin.dados', { mes: (estado.hoje || datas.hojeLocal()).slice(0, 7) }); p.catch(() => { if (vozFin === p) vozFin = null; }); }
-    return vozFin;
+  /* O que o microfone precisa saber do app: lido uma vez por abertura da janela.
+     rapido: se o servidor demorar, usa o que já estava guardado no aparelho. */
+  const vozCache = new Map();
+  function vozLer(acao, args, rapido) {
+    const k = chaveLocal(acao, args), velho = lerGuardado(acao, args);
+    if (!vozCache.has(k)) {
+      const q = api(acao, args || {}).then(r => { if (vozCache.get(k) === q) guardar(acao, args, r); return r; });
+      q.catch(() => { if (vozCache.get(k) === q) vozCache.delete(k); });
+      vozCache.set(k, q);
+    }
+    const q = vozCache.get(k);
+    return rapido && velho ? Promise.race([q.catch(() => velho), new Promise(r => setTimeout(r, 400, velho))]) : q;
+  }
+  const vozDadosFin = rapido => vozLer('fin.dados', { mes: (estado.hoje || datas.hojeLocal()).slice(0, 7) }, rapido);
+  /** Hábitos, tarefas abertas, projetos, metas e contas dele, para reconhecer pelo nome. Sem conexão, segue com o que houver. */
+  async function vozContexto() {
+    const hoje = estado.hoje || datas.hojeLocal(), pega = (q, f) => q.then(f).catch(() => []);
+    const [habitos, tar, metas, contas] = await Promise.all([
+      pega(vozLer('habitos.painel', {}, true), r => r.habitos.filter(h => h.Ativo !== false && (!h.Fim || h.Fim >= hoje))),
+      pega(vozLer('tarefas.dados', {}, true), r => [r.tarefas.filter(x => ['concluida', 'cancelada'].indexOf(x.Status) < 0 && !x.Arquivada), r.projetos.filter(x => !/^(concluido|cancelado)$/.test(x.Status))]),
+      pega(vozLer('metas.dados', {}, true), r => r.metas.filter(m => !/^(concluida|cancelada|pausada)$/.test(m.Status))),
+      pega(vozDadosFin(true), r => r.contas.filter(c => c.Ativa))]);
+    return { habitos, tarefas: tar[0] || [], projetos: tar[1] || [], todasMetas: metas, metas: metas.filter(m => m.Indicador === 'valor'), contas };
+  }
+  /** Item da lista citado na frase por uma palavra do nome (o projeto da obra, a conta de luz...). */
+  const vozCitados = (texto, lista, campo, min) => { const f = ' ' + vozNorm(texto).replace(/[^a-z0-9]+/g, ' ') + ' '; return lista.filter(x => vozNorm(x[campo]).split(/[^a-z0-9]+/).some(w => w.length >= min && f.indexOf(' ' + w + ' ') >= 0)); };
+  /** "é tarefa", "coloca na agenda": resposta falada à pergunta "isso é para onde?" */
+  function vozResposta(frase) {
+    const resto = vozNorm(frase).replace(/[^a-z ]+/g, ' ').split(/\s+/).filter(w => w && !/^(e|eh|para|pra|pro|o|a|os|as|um|uma|no|na|em|do|da|de|isso|ai|como|coloca|bota|poe|coloque|esse|essa|area|lista|mesmo|sim)$/.test(w));
+    const RESP = [['habito', /^habitos?$/], ['tarefa', /^tarefas?$/], ['compromisso', /^(agenda|calendario|compromissos?)$/], ['cartao', /^((gasto|compra) )?(cartao|credito)( credito)?$/], ['despesa', /^(gastos?|despesas?|financeiro|financas)$/],
+      ['receita', /^(receitas?|entrada)$/], ['transferencia', /^transferencias?$/], ['meta', /^metas?$/], ['trading', /^(trades?|trading|operacao)$/], ['etapa', /^(etapas?|projetos?)$/], ['revisao', /^revisao( semana)?$/]];
+    return (RESP.find(r => r[1].test(resto.join(' '))) || [])[0] || '';
   }
   /* Microfone (v1.9.1): existe um reconhecimento por vez. Fechar a janela, apagar ou digitar solta o microfone,
      e o que chegar atrasado de um reconhecimento já solto é ignorado. */
@@ -1450,25 +1669,23 @@ const Central = (() => {
   }
   function vozAbrir() {
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-    abrirModal(`<h3>Lançamento rápido</h3>
-      <p class="tiny" style="margin-top:0">Fale ou digite como você falaria. O app entende e mostra para conferir antes de salvar.</p>
-      <div class="voz-exemplos">
-        <button class="chip" data-voz-ex="Gastei 80 reais de cimento hoje">“Gastei 80 de cimento hoje”</button>
-        <button class="chip" data-voz-ex="Recebi 500 reais do cliente">“Recebi 500 do cliente”</button>
-        <button class="chip" data-voz-ex="Tarefa amanhã comprar parafuso">“Tarefa amanhã comprar parafuso”</button>
-        <button class="chip" data-voz-ex="Estou vendido no USTEC a 3312, operação shortada, preço batendo na média de 200">“Vendido no USTEC, short, na média de 200”</button>
-      </div>
+    vozCache.clear();
+    const primeiro = (acao, campo) => ((lerGuardado(acao, {}) || {})[campo] || [])[0], hab1 = primeiro('habitos.painel', 'habitos');
+    const EXEMPLOS = [hab1 && 'Fiz ' + hab1.Nome, 'Reunião quinta às 15h', 'Almocei 27 reais', 'Me lembra de comprar cimento amanhã', 'Guardei 100 para a meta'].filter(Boolean);
+    abrirModal(`<h3>Fale com a Central</h3>
+      <div id="vozAjuda"><p class="tiny" style="margin-top:0">Hábito, tarefa, agenda, dinheiro, meta, trade ou projeto: fale do seu jeito. Se eu não entender, pergunto para onde vai.</p>
+      <div class="voz-exemplos">${EXEMPLOS.map(x => `<button class="chip" data-voz-ex="${esc(x)}">“${esc(x)}”</button>`).join('')}</div></div>
       <div class="campo"><div class="voz-rotulo"><label for="vozFrase">O que aconteceu?</label><button class="btn sec peq hide" id="vozLimpar">Apagar</button></div>
-        <textarea id="vozFrase" rows="2" maxlength="300" placeholder="Ex.: paguei 120 de mercado ontem"></textarea></div>
+        <textarea id="vozFrase" rows="2" maxlength="300" placeholder="Ex.: marca o treino de hoje"></textarea></div>
       <div style="display:flex;gap:8px;margin-top:10px">
         <button class="btn" id="vozMic" data-foco style="flex:1;justify-content:center;min-height:52px">${ic('mic')} ${SR ? 'Falar' : 'Falar (use o microfone do teclado)'}</button>
         <button class="btn sec" id="vozEntender" style="flex:1;justify-content:center;min-height:52px">Entender</button>
       </div>
       <div class="tiny" id="vozEstado" style="margin-top:8px" aria-live="polite"></div>
       <div id="vozPrevia"></div>`);
-    vozDadosFin().catch(() => {});   // adianta as categorias enquanto ele fala
+    vozContexto();   // adianta os dados enquanto ele fala
     const campo = $('vozFrase'), btn = $('vozMic'), frase = () => campo.value.trim(), dizer = t => { $('vozEstado').textContent = t; };
-    let vez = 0, parouEm = 0;   // só a última prévia pedida aparece
+    let vez = 0, parouEm = 0, duvida = '';   // só a última prévia pedida aparece; duvida = frase que espera ele dizer para onde vai
     const limparPrevia = () => { vez++; $('vozPrevia').innerHTML = ''; };
     const pintar = ouvindo => {
       btn.classList.toggle('voz-ouvindo', ouvindo);
@@ -1506,22 +1723,248 @@ const Central = (() => {
       clearTimeout(v.vigia); v.vigia = setTimeout(() => terminar(v), 1500);   // há celular que não avisa que terminou
       try { v.sr.stop(); } catch (e) { terminar(v); }
     };
-    $('vozLimpar').onclick = () => { vozSoltar(); campo.value = ''; limparPrevia(); pintar(false); dizer('Apagado. Toque em Falar para dizer outra coisa.'); };
-    campo.oninput = () => { if (vozRec) { vozSoltar(); dizer(''); } limparPrevia(); pintar(false); };
+    const ajuda = sim => $('vozAjuda').classList.toggle('hide', !sim);   // com a conferência na tela, os exemplos saem para sobrar espaço
+    $('vozLimpar').onclick = () => { vozSoltar(); campo.value = ''; duvida = ''; ajuda(true); limparPrevia(); pintar(false); dizer('Apagado. Toque em Falar para dizer outra coisa.'); };
+    campo.oninput = () => { if (vozRec) { vozSoltar(); dizer(''); } limparPrevia(); pintar(false); if (!frase()) ajuda(true); };
     document.querySelectorAll('[data-voz-ex]').forEach(b => b.onclick = () => { vozSoltar(); campo.value = b.dataset.vozEx; pintar(false); dizer(''); vozPrevia(); });
     $('vozEntender').onclick = () => { if (vozRec) return btn.onclick(); frase() ? vozPrevia() : aviso('Fale ou digite a frase primeiro.', 'erro'); };
-    // em tela pequena o microfone fica para cima da conferência: este repete a fala sem precisar rolar
-    const vozTopo = titulo => `<div class="voz-rotulo"><b>${titulo}</b><button class="btn sec peq" id="vozDeNovo">${ic('mic')} Falar de novo</button></div>`;
-    $('vozPrevia').onclick = e => { if (!e.target.closest('#vozDeNovo')) return; if (SR) ouvir(false); else { limparPrevia(); campo.value = ''; campo.focus(); pintar(false); } btn.scrollIntoView({ block: 'nearest' }); };
-    async function vozPrevia(tipoForcado, manter) {
-      const texto = frase(), p = vozInterpretar(texto), minha = ++vez, valeAinda = () => minha === vez && caixa.isConnected;
-      if (tipoForcado) { p.tipo = tipoForcado; if (tipoForcado === 'trading' && !p.obs) Object.assign(p, vozTrade(texto)); }
-      if (manter) Object.assign(p, manter);
-      const caixa = $('vozPrevia');
-      if (p.tipo === 'trading') {
-        caixa.innerHTML = '<div class="voz-previa tiny">Buscando suas contas e ativos do trading…</div>';
-        let td; try { td = await api('trading.dados', {}); } catch (e) { if (!valeAinda()) return; caixa.innerHTML = ''; return aviso(e.message, 'erro'); }
-        if (!valeAinda()) return;
+    // em tela pequena o microfone fica para cima da conferência: "Falar de novo" repete a fala sem precisar rolar
+    const caixa = $('vozPrevia'), HOJE = estado.hoje || datas.hojeLocal(), reais = n => dinheiro(n, 'BRL');
+    const VOZ_IC = { habito: 'habitos', tarefa: 'tarefas', compromisso: 'agenda', despesa: 'financas', cartao: 'cartao', receita: 'baixo', transferencia: 'transferir', meta: 'metas', trading: 'trading', fechar: 'trading', concluir: 'check', etapa: 'projetos', etapaFeita: 'projetos', revisao: 'revisao' };
+    const nomeDe = tipo => VOZ_TIPOS[tipo] || (tipo === 'etapaFeita' ? 'Concluir etapa' : 'Central');
+    const campoDe = (rotulo, html, extra) => `<div class="campo"${extra || ''}><label>${rotulo}</label>${html}</div>`;
+    const opcoes = (lista, atual, nome) => lista.map(x => `<option value="${esc(x.ID)}" ${x.ID === atual ? 'selected' : ''}>${esc(x[nome || 'Nome'])}</option>`).join('');
+    const campoData = (rotulo, data, max) => campoDe(rotulo, `<input id="vozData" type="date" value="${esc(data || '')}"${max ? ` max="${max}"` : ''}>`);
+    /** Mostra a conferência: "Entendi: Hábito", os campos daquela área e o botão de salvar. */
+    const mostrar = (tipo, corpo, botao) => {
+      caixa.innerHTML = `<div class="voz-previa"><div class="voz-entendi"><b>${ic(VOZ_IC[tipo] || 'info')} ${esc(nomeDe(tipo))}</b>
+          <div><button class="btn sec peq" id="vozTrocar">Não é isso</button><button class="btn sec peq" id="vozDeNovo">${ic('mic')} Falar de novo</button></div></div>
+        ${corpo}
+        <div class="modal-acoes"><button class="btn sec" id="vozCanc">Cancelar</button>${botao ? `<button class="btn" id="vozSalvar">${botao}</button>` : ''}</div></div>`;
+      $('vozCanc').onclick = fecharModal;
+      $('vozTrocar').onclick = () => escolherArea([], `Então “${frase()}” é para:`, corrigido());
+      caixa.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    const salvar = fn => { $('vozSalvar').onclick = fn; };
+    const gravar = (e, fn, msg) => executar(e.target, fn, msg).then(() => { vozCache.clear(); fecharModal(); ir(estado.atual); }, () => {});
+    /** O que ele já corrigiu à mão continua valendo quando troca de área. */
+    const corrigido = () => {
+      const m = {}, mudou = id => $(id) && $(id).value !== $(id).defaultValue;
+      if (mudou('vozValor')) m.valor = vozNum($('vozValor').value);
+      if (mudou('vozDesc')) m.descricao = $('vozDesc').value.trim();
+      if (mudou('vozData') && $('vozData').value) m.data = $('vozData').value;
+      return m;
+    };
+    /** "Não entendi. Isso é para:" — um toque escolhe a área e a frase não se perde. */
+    const escolherArea = (provaveis, titulo, manter) => {
+      duvida = frase();
+      const todas = Object.keys(VOZ_TIPOS), botao = (k, classe) => `<button class="btn ${classe}" data-voz-area="${k}">${ic(VOZ_IC[k])} ${VOZ_TIPOS[k]}</button>`;
+      const frente = provaveis.length ? provaveis : ['habito', 'tarefa', 'compromisso', 'despesa', 'receita', 'meta'], resto = todas.filter(k => frente.indexOf(k) < 0);
+      caixa.innerHTML = `<div class="voz-previa" id="vozPergunta"><b>${esc(titulo)}</b>
+        <div class="voz-areas">${frente.map(k => botao(k, provaveis.length ? '' : 'sec')).join('')}</div>
+        <div class="tiny" style="margin:12px 0 6px">${provaveis.length ? 'Ou é outra coisa?' : 'Mais opções'}</div>
+        <div class="voz-ops">${resto.map(k => `<button class="chip" data-voz-area="${k}">${ic(VOZ_IC[k])}&nbsp;${VOZ_TIPOS[k]}</button>`).join('')}</div>
+        ${SR ? '<div class="tiny" style="margin-top:10px">Se preferir, toque em Falar e responda: “é tarefa”, “é para a agenda”…</div>' : ''}</div>`;
+      caixa.querySelectorAll('[data-voz-area]').forEach(b => b.onclick = () => vozPrevia(b.dataset.vozArea, manter));
+      caixa.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    };
+    const levar = (modulo, texto) => {
+      const m = MODULOS.find(x => x.id === modulo) || MODULOS[0];
+      mostrar('', `<p style="margin:10px 0 0">${esc(texto)}</p>`, 'Abrir ' + m.nome);
+      salvar(() => { fecharModal(); ir(m.id); });
+    };
+    caixa.onclick = e => { if (!e.target.closest('#vozDeNovo')) return; if (SR) ouvir(false); else { limparPrevia(); campo.value = ''; campo.focus(); pintar(false); } btn.scrollIntoView({ block: 'nearest' }); };
+
+    /* Uma conferência por área. Cada uma recebe p (o que foi entendido), c (o que o app sabe) e vale() (a janela ainda espera esta resposta?). */
+    const telas = {
+      async habito(p, c, vale) {
+        if (!c.habitos.length) return levar('habitos', 'Não encontrei seus hábitos. Veja a tela de Hábitos.');
+        const painel = await vozLer('habitos.painel', {}, true).catch(() => ({ registros: [] })); if (!vale()) return;
+        const sel = new Map(p.habitos.map(a => [a.h.ID, p.desmarcar ? '' : a.status])), min = new Map(p.habitos.filter(a => a.minutos).map(a => [a.h.ID, a.minutos]));
+        let todos = !sel.size;
+        const OPS = [['feito', 'Feito'], ['nao_feito', 'Não fiz']].concat(p.desmarcar ? [['', 'Desmarcar']] : []);
+        const linhas = () => {
+          const dia = $('vozData').value, ja = id => (painel.registros.find(r => r.HabitoID === id && r.Data === dia) || {}).Status;
+          $('vozHabs').innerHTML = c.habitos.filter(h => todos || sel.has(h.ID)).map(h => `<div class="voz-item"><span><b>${esc(h.Icone || '')} ${esc(h.Nome)}</b>${ja(h.ID) === 'feito' ? '<br><span class="tiny">já está marcado</span>' : ja(h.ID) === 'nao_feito' ? '<br><span class="tiny">está como não feito</span>' : ''}</span>
+            ${sel.get(h.ID) === 'feito' && (+h.MetaMinutos || min.has(h.ID)) ? `<input data-min="${h.ID}" inputmode="numeric" value="${min.get(h.ID) || ''}" placeholder="min" aria-label="Minutos de ${esc(h.Nome)}">` : ''}
+            <div class="voz-ops">${OPS.map(([k, n]) => `<button class="chip" data-hab="${h.ID}" data-op="${k}" aria-pressed="${sel.get(h.ID) === k}">${n}</button>`).join('')}</div></div>`).join('') +
+            (todos ? '' : '<button class="btn fantasma peq" id="vozMaisHab">+ Outro hábito</button>');
+          $('vozHabs').querySelectorAll('[data-hab]').forEach(b => b.onclick = () => { const id = b.dataset.hab, k = b.dataset.op; if (sel.get(id) === k) { sel.delete(id); todos = true; } else sel.set(id, k); linhas(); });
+          $('vozHabs').querySelectorAll('[data-min]').forEach(i => i.oninput = () => min.set(i.dataset.min, i.value));
+          if ($('vozMaisHab')) $('vozMaisHab').onclick = () => { todos = true; linhas(); };
+        };
+        mostrar('habito', `${sel.size ? '' : '<div class="tiny" style="margin-top:8px">Qual hábito?</div>'}<div id="vozHabs" style="margin-top:6px"></div>${campoData('Dia', p.data, HOJE)}`, p.desmarcar ? 'Desmarcar' : 'Marcar');
+        $('vozData').onchange = linhas; linhas();
+        salvar(e => {
+          const dia = $('vozData').value;
+          if (!sel.size) return aviso('Toque em “Feito” no hábito que você quer marcar.', 'erro');
+          if (!dia || dia > HOJE) return aviso('Escolha hoje ou um dia que já passou.', 'erro');
+          const nomes = c.habitos.filter(h => sel.has(h.ID));
+          for (const h of nomes) if (min.has(h.ID) && min.get(h.ID) !== '' && !(+min.get(h.ID) > 0)) return aviso('Confira os minutos de ' + h.Nome + '.', 'erro');
+          gravar(e, async () => {
+            for (const h of nomes) {
+              const m = +min.get(h.ID) || 0, st = sel.get(h.ID), opc = { rotulo: h.Nome, chave: 'hab:' + h.ID + '|' + dia };
+              if (st === 'feito' && m) await gravarOuGuardar('habitos.tempo', { HabitoID: h.ID, Data: dia, Minutos: m, Somar: true }, { rotulo: h.Nome });
+              else await gravarOuGuardar('habitos.marcar', { HabitoID: h.ID, Data: dia, Status: st }, opc);
+            }
+          }, 'Hábitos: ' + nomes.map(h => h.Nome + (sel.get(h.ID) === 'feito' ? ' feito' : sel.get(h.ID) ? ' não feito' : ' desmarcado')).join(', ') + '.');
+        });
+      },
+      tarefa(p, c) {
+        const pr = vozCitados(frase(), c.projetos, 'Nome', 5)[0];
+        mostrar('tarefa', `<div class="form" style="margin-top:10px">${campoDe('Tarefa', `<input id="vozDesc" maxlength="200" value="${esc(p.descricao)}" placeholder="O que precisa ser feito?">`)}
+          <div class="grade g2">${campoData('Prazo', p.data)}${campoDe('Hora (opcional)', `<input id="vozHora" type="time" value="${p.hora}">`)}</div>
+          ${c.projetos.length ? campoDe('Projeto', `<select id="vozProj"><option value="">Sem projeto</option>${opcoes(c.projetos, pr && pr.ID)}</select>`) : ''}</div>`, 'Salvar tarefa');
+        salvar(e => {
+          const d = { Titulo: $('vozDesc').value.trim(), Prazo: $('vozData').value };
+          if (!d.Titulo) return aviso('Diga qual é a tarefa.', 'erro');
+          if ($('vozHora').value) { d.Hora = $('vozHora').value; if (!d.Prazo) return aviso('Para ter hora, a tarefa precisa de um dia.', 'erro'); }
+          if ($('vozProj') && $('vozProj').value) d.ProjetoID = $('vozProj').value;
+          gravar(e, () => api('tarefas.salvar', d), 'Tarefas: “' + d.Titulo + '” adicionada.');
+        });
+      },
+      compromisso(p, c) {
+        const pr = vozCitados(frase(), c.projetos, 'Nome', 5)[0];
+        mostrar('compromisso', `<div class="form" style="margin-top:10px">${campoDe('Compromisso', `<input id="vozDesc" maxlength="200" value="${esc(p.descricao)}" placeholder="Ex.: Reunião na obra">`)}
+          ${campoData('Dia', p.data)}
+          <div class="grade g2 voz-horas">${campoDe('Começa às', `<input id="vozHora" type="time" value="${p.hora}">`)}${campoDe('Termina às (opcional)', `<input id="vozHoraFim" type="time" value="${p.horaFim}">`)}</div>
+          <label class="check"><input type="checkbox" id="vozDiaTodo"> Dia inteiro</label>
+          ${p.hora ? '' : '<div class="tiny" style="color:var(--amber-ink)">Você não disse a hora. Preencha ou marque “Dia inteiro”.</div>'}
+          ${c.projetos.length ? campoDe('Projeto', `<select id="vozProj"><option value="">Sem projeto</option>${opcoes(c.projetos, pr && pr.ID)}</select>`) : ''}</div>`, 'Salvar na agenda');
+        $('vozDiaTodo').onchange = () => caixa.querySelector('.voz-horas').classList.toggle('hide', $('vozDiaTodo').checked);
+        salvar(e => {
+          const inteiro = $('vozDiaTodo').checked, d = { Titulo: $('vozDesc').value.trim(), Data: $('vozData').value, DiaInteiro: inteiro, HoraInicio: inteiro ? '' : $('vozHora').value, HoraFim: inteiro ? '' : $('vozHoraFim').value, LembreteMin: '30' };
+          if (!d.Titulo) return aviso('Diga qual é o compromisso.', 'erro');
+          if (!d.Data) return aviso('Informe o dia.', 'erro');
+          if (!inteiro && !d.HoraInicio) return aviso('Que horas? Preencha ou marque “Dia inteiro”.', 'erro');
+          if ($('vozProj') && $('vozProj').value) d.ProjetoID = $('vozProj').value;
+          gravar(e, async () => { const r = await api('agenda.salvar', d); aviso(r.aviso || `Agenda: “${d.Titulo}” em ${datas.br(d.Data).slice(0, 5)}${d.HoraInicio ? ' às ' + d.HoraInicio : ''}.`, r.aviso ? 'erro' : 'ok'); });
+        });
+      },
+      /** Lista para tocar no que terminou (tarefas ou etapas). */
+      escolherItens(tipo, itens, achados, botao, fim, vazio) {
+        const lista = achados.length ? achados.slice(0, 6) : itens.slice(0, 12), sel = new Set(achados.length ? [achados[0].ID] : []);
+        if (!lista.length) return levar(tipo === 'concluir' ? 'tarefas' : 'projetos', vazio);
+        mostrar(tipo, `<div class="tiny" style="margin-top:8px">${achados.length === 1 ? 'É esta?' : achados.length ? 'Qual delas terminou?' : 'Não achei pelo nome. Toque na que terminou:'}</div>
+          <div class="voz-ops" id="vozItens" style="margin-top:8px;flex-direction:column">${lista.map(x => `<button class="chip" style="text-align:left;justify-content:flex-start" data-item="${x.ID}" aria-pressed="${sel.has(x.ID)}">${esc(x.Titulo)}</button>`).join('')}</div>`, botao);
+        caixa.querySelectorAll('[data-item]').forEach(b => b.onclick = () => { const id = b.dataset.item; sel.has(id) ? sel.delete(id) : sel.add(id); b.setAttribute('aria-pressed', sel.has(id)); });
+        salvar(e => {
+          const ids = lista.filter(x => sel.has(x.ID));
+          if (!ids.length) return aviso('Toque na que terminou.', 'erro');
+          gravar(e, async () => { for (const x of ids) await fim(x); }, (ids.length > 1 ? ids.length + ' concluídas.' : 'Concluída: ' + ids[0].Titulo + '.'));
+        });
+      },
+      concluir(p, c) { telas.escolherItens('concluir', c.tarefas, p.itens || [], 'Concluir', x => api('tarefas.concluir', { ID: x.ID, concluida: true }), 'Você não tem tarefa em aberto.'); },
+      async etapaFeita(p, c, vale) {
+        const [pr, me] = await Promise.all([vozLer('projetos.dados', {}), vozLer('metas.dados', {})]); if (!vale()) return;
+        const etapas = pr.projetos.concat(me.metas).reduce((l, x) => l.concat((x.etapas || []).filter(e => !e.Concluida)), []);
+        telas.escolherItens('etapaFeita', etapas, vozParecidos(vozNorm(frase()), etapas, 'Titulo'), 'Concluir etapa', x => api('etapas.alternar', { ID: x.ID }), 'Não há etapa em aberto nos projetos e nas metas.');
+      },
+      etapa(p, c) {
+        const pais = c.projetos.map(x => ({ ID: 'Projetos|' + x.ID, Nome: x.Nome })).concat(c.todasMetas.map(x => ({ ID: 'Metas|' + x.ID, Nome: 'Meta: ' + x.Nome })));
+        if (!pais.length) return levar('projetos', 'Primeiro crie um projeto. Depois as etapas entram nele.');
+        const pai = vozCitados(frase(), pais, 'Nome', 4)[0] || pais[0];
+        mostrar('etapa', `<div class="form" style="margin-top:10px">${campoDe('Etapa', `<input id="vozDesc" maxlength="200" value="${esc(p.descricao)}" placeholder="Ex.: Pintura do bloco A">`)}
+          <div class="grade g2">${campoDe('Projeto ou meta', `<select id="vozPai">${opcoes(pais, pai.ID)}</select>`)}${campoData('Prazo (opcional)', p.data)}</div></div>`, 'Salvar etapa');
+        salvar(e => {
+          const [PaiTipo, PaiID] = $('vozPai').value.split('|'), Titulo = $('vozDesc').value.trim();
+          if (!Titulo) return aviso('Diga qual é a etapa.', 'erro');
+          gravar(e, () => api('etapas.salvar', { PaiTipo, PaiID, Titulo, Prazo: $('vozData').value }), 'Projetos: etapa adicionada.');
+        });
+      },
+      async meta(p, c, vale) {
+        const metas = (await vozLer('metas.dados', {})).metas.filter(m => c.metas.some(x => x.ID === m.ID)); if (!vale()) return;   // o total precisa ser o de agora
+        if (!metas.length) return levar('metas', 'Você ainda não tem meta medida em dinheiro.');
+        const atual = () => { const m = metas.find(x => x.ID === $('vozMeta').value); return { m, tem: Number(m.ValorAtual === '' || m.ValorAtual == null ? m.ValorInicial : m.ValorAtual) || 0 }; };
+        const novo = () => { const v = vozNum($('vozValor').value); return v === null ? null : Math.round((($('vozTotal').value === 'total' ? 0 : atual().tem) + v) * 100) / 100; };
+        const valor = (n, m) => m.Unidade === 'R$' ? reais(n) : num(n) + ' ' + (m.Unidade || '');
+        mostrar('meta', `<div class="form" style="margin-top:10px">${campoDe('Meta', `<select id="vozMeta">${opcoes(metas, p.meta)}</select>`)}
+          <div class="grade g2">${campoDe('Valor', `<input id="vozValor" inputmode="decimal" placeholder="0,00" value="${p.valor != null ? num(p.valor, 2) : ''}">`)}
+            ${campoDe('Este valor é', `<select id="vozTotal"><option value="somar">O que guardei agora</option><option value="total" ${p.total ? 'selected' : ''}>O total que já tenho</option></select>`)}</div>
+          ${campoData('Data', p.data, HOJE)}<div id="vozSoma" style="font-weight:600"></div></div>`, 'Registrar na meta');
+        const soma = () => { const n = novo(), a = atual(); $('vozSoma').textContent = n === null ? '' : `${a.m.Nome}: de ${valor(a.tem, a.m)} para ${valor(n, a.m)}`; };
+        ['vozMeta', 'vozTotal'].forEach(id => $(id).onchange = soma); $('vozValor').oninput = soma; soma();
+        salvar(e => {
+          const n = novo(), a = atual();
+          if (n === null) return aviso('Informe o valor.', 'erro');
+          gravar(e, () => api('metas.registrarValor', { MetaID: a.m.ID, Valor: n, Data: $('vozData').value }), `Metas: ${a.m.Nome} está em ${valor(n, a.m)}.`);
+        });
+      },
+      async transferencia(p, c, vale) {
+        const contas = (await vozDadosFin()).contas.filter(x => x.Ativa); if (!vale()) return;
+        const propria = contas.filter(x => x.IncluirNoTotal), de = p.de || (propria.find(x => x.ID !== p.para) || contas[0] || {}).ID, para = p.para || '';
+        mostrar('transferencia', `<div class="form" style="margin-top:10px"><div class="grade g2">${campoDe('Valor', `<input id="vozValor" inputmode="decimal" placeholder="0,00" value="${p.valor != null ? num(p.valor, 2) : ''}">`)}${campoData('Data', p.data)}</div>
+          <div class="grade g2">${campoDe('Saiu de', `<select id="vozDe">${opcoes(contas, de)}</select>`)}${campoDe('Foi para', `<select id="vozPara"><option value="">Escolha</option>${opcoes(contas, para)}</select>`)}</div></div>`, 'Salvar transferência');
+        salvar(e => {
+          const v = vozNum($('vozValor').value), d = { Modo: 'transferencia', Valor: v, Data: $('vozData').value, ContaID: $('vozDe').value, ContaDestinoID: $('vozPara').value, Pago: true };
+          if (!v) return aviso('Informe o valor.', 'erro');
+          if (!d.ContaDestinoID || d.ContaDestinoID === d.ContaID) return aviso('Escolha para qual conta foi.', 'erro');
+          if (!d.Data) return aviso('Informe a data.', 'erro');
+          gravar(e, () => api('fin.lancar', d), 'Finanças: transferência de ' + reais(v) + ' lançada.');
+        });
+      },
+      despesa: (p, c, vale) => telas.dinheiro(p, c, vale),
+      receita: (p, c, vale) => telas.dinheiro(p, c, vale),
+      cartao: (p, c, vale) => telas.dinheiro(p, c, vale),
+      async dinheiro(p, c, vale) {
+        const fin = await vozDadosFin(true); if (!vale()) return;
+        const texto = frase(), noCartao = p.tipo === 'cartao', receita = p.tipo === 'receita', cats = fin.categorias.filter(x => x.Tipo === (receita ? 'receita' : 'despesa') && x.Ativo);
+        const contas = fin.contas.filter(x => x.Ativa), cartoes = fin.cartoes.filter(x => x.Ativo !== false);
+        if (noCartao && !cartoes.length) return levar('financas', 'Cadastre o cartão em Finanças para lançar a compra nele.');
+        const lista = noCartao ? cartoes : contas;
+        // conta ou cartão falado na frase ("no Santander"); sem ele, a última conta usada; sem ela, a primeira que entra no total
+        const falada = lista.map(x => ({ x, m: vozNorm(p.descricao).match(new RegExp('(?:^|\\s+)(?:(?:no|na|do|da|pelo|pela|com|o|a|conta|cartao|pix)\\s+)*' + vozNorm(x.Nome).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)')) })).find(o => o.m);
+        if (falada) p.descricao = (p.descricao.slice(0, falada.m.index) + p.descricao.slice(falada.m.index + falada.m[0].length)).trim();
+        let ult = ''; try { ult = localStorage.getItem('cg_fin_conta') || ''; } catch (e) {}
+        const padrao = falada ? falada.x.ID : noCartao ? cartoes[0].ID : contas.some(x => x.ID === ult) ? ult : ((contas.find(x => x.Tipo === 'corrente' && x.IncluirNoTotal && !x.Reserva) || contas.find(x => x.Tipo === 'corrente') || contas[0] || {}).ID || '');
+        // "paguei a luz": se é uma conta fixa que ainda está prevista, dá baixa nela em vez de lançar outra
+        const previstas = [...new Map((fin.pendentes.vencidas || []).concat(fin.pendentes.proximas || [], fin.lancamentos).filter(l => l.FixaID && !l.Pago && !l.CartaoID && l.Tipo === p.tipo).map(l => [l.ID, l])).values()];
+        const longe = l => Math.abs(datas.utc(l.Data) - datas.utc(p.data)), fixa = noCartao ? null : vozCitados(texto, previstas, 'Descricao', 4).sort((a, b) => longe(a) - longe(b))[0];
+        // só vem marcada quando ele disse o nome inteiro ou o valor bate ("gastei 15 de transporte" não é a conta fixa de transporte)
+        const mesma = fixa && (p.valor === fixa.Valor || vozNorm(fixa.Descricao).split(/[^a-z0-9]+/).filter(w => w.length >= 4).every(w => vozNorm(texto).indexOf(w) >= 0));
+        if (mesma && p.valor == null) p.valor = fixa.Valor;
+        const jeito = [['despesa', 'Gasto na conta'], ['cartao', 'Gasto no cartão'], ['receita', 'Receita']];
+        mostrar(p.tipo, `<div class="voz-ops" style="margin-top:10px">${jeito.map(([k, n]) => `<button class="chip" data-jeito="${k}" aria-pressed="${k === p.tipo}">${n}</button>`).join('')}</div>
+          <div class="form" style="margin-top:10px">
+            <div class="grade g2">${campoDe(noCartao ? 'Valor total' : 'Valor', `<input id="vozValor" inputmode="decimal" placeholder="0,00" value="${p.valor != null ? num(p.valor, 2) : ''}">`)}${campoData('Data', p.data)}</div>
+            ${campoDe('Descrição', `<input id="vozDesc" maxlength="200" value="${esc(p.descricao)}" placeholder="Ex.: Cimento">`)}
+            ${fixa ? `<label class="check"><input type="checkbox" id="vozFixa" ${mesma ? 'checked' : ''}> É a conta prevista “${esc(fixa.Descricao)}” de ${datas.br(fixa.Data).slice(0, 5)} (${reais(fixa.Valor)}): dar baixa nela</label>` : ''}
+            <div class="grade g2">${campoDe('Categoria', `<select id="vozCat"><option value="">Sem categoria</option>${opcoes(cats, vozCategoria(texto, cats))}</select>`, ' id="vozCatCampo"')}
+              ${campoDe(noCartao ? 'Cartão' : 'Conta', `<select id="vozConta">${opcoes(lista, padrao)}</select>`)}</div>
+            ${noCartao ? campoDe('Parcelas', `<input id="vozParc" inputmode="numeric" value="${p.parcelas || 1}">`) + '<div class="tiny" id="vozCada"></div>'
+              : `<label class="check"><input type="checkbox" id="vozPago" ${p.data <= HOJE ? 'checked' : ''}> ${receita ? 'Já recebi' : 'Já foi pago'}</label>`}
+          </div>`, 'Salvar');
+        const cada = () => { if (!$('vozCada')) return; const n = +$('vozParc').value, v = vozNum($('vozValor').value); $('vozCada').textContent = v && n > 1 ? `${n}x de ${reais(v / n)}` : ''; };
+        const baixa = () => $('vozFixa') && $('vozFixa').checked, ajustar = () => $('vozCatCampo').classList.toggle('hide', !!baixa());
+        if ($('vozFixa')) $('vozFixa').onchange = ajustar;
+        if ($('vozParc')) $('vozParc').oninput = $('vozValor').oninput = cada;
+        cada(); ajustar();
+        caixa.querySelectorAll('[data-jeito]').forEach(b => b.onclick = () => { if (b.dataset.jeito !== p.tipo) vozPrevia(b.dataset.jeito, corrigido()); });
+        salvar(e => {
+          const valor = vozNum($('vozValor').value), Data = $('vozData').value, onde = $('vozConta').value;
+          if (!valor) return aviso('Informe o valor.', 'erro');
+          if (!Data) return aviso('Informe a data.', 'erro');
+          if (!noCartao) try { if (onde) localStorage.setItem('cg_fin_conta', onde); } catch (err) {}
+          if (baixa()) return gravar(e, () => api('fin.efetivar', { FixaID: fixa.FixaID, Competencia: fixa.Competencia, Valor: valor, Data, ContaID: onde, pago: $('vozPago').checked }), `Finanças: ${fixa.Descricao} ${receita ? 'recebido' : 'pago'}.`);
+          const d = { Modo: p.tipo, Valor: valor, Data, Descricao: $('vozDesc').value.trim(), CategoriaID: $('vozCat').value };
+          if (noCartao) {
+            const n = Number($('vozParc').value);
+            if (!(n >= 1 && n <= 72 && Math.floor(n) === n)) return aviso('Confira o número de parcelas.', 'erro');
+            Object.assign(d, { CartaoID: onde, Parcelas: n });
+          } else Object.assign(d, { ContaID: onde, Pago: $('vozPago').checked, Repetir: '', Parcelas: 2 });
+          // passou do teto do planejado: a mesma pergunta das outras telas (lazer ou sobra)
+          gravar(e, async () => {
+            const r = await api('fin.lancar', receita ? d : Object.assign({ PerguntarCobertura: true }, d));
+            if (!r || !r.perguntar) return r;
+            const de = await ModFinancas.perguntarCobertura(r.perguntar);
+            if (!de) throw new Error('Nada foi salvo. Mude o lançamento ou toque em Cancelar.');
+            return api('fin.lancar', Object.assign({ Cobertura: de }, d));
+          }, 'Finanças: ' + (receita ? 'receita lançada.' : noCartao ? 'compra no cartão lançada.' : 'gasto lançado.'));
+        });
+      },
+      async trading(p, c, vale) {
+        const texto = frase();
+        const td = await vozLer('trading.dados', {}); if (!vale()) return;
         const ativos = td.opcoes.ativos.filter(o => o.Ativo !== false);
         const ultimo = (td.trades || [])[0] || {};
         const fAlnum = vozNorm(texto).replace(/[^a-z0-9]/g, '');
@@ -1539,16 +1982,10 @@ const Central = (() => {
             .map(v => `<option ${v === atual ? 'selected' : ''}>${esc(v)}</option>`).join('');
         const agora = new Date(), hora = String(agora.getHours()).padStart(2, '0') + ':' + String(agora.getMinutes()).padStart(2, '0');
         const moedaAtivo = (ativos.find(o => o.Valor === ativoSel) || {}).Moeda || ultimo.Moeda || 'USD';
-        caixa.innerHTML = `<div class="voz-previa">
-          ${vozTopo('Confira a operação antes de salvar')}
+        mostrar('trading', `
           ${p.aproximado ? '<div class="tiny" style="color:var(--amber-ink);margin-top:6px">Você falou o preço aproximado (“e tanto”). Confira o preço exato de entrada.</div>' : ''}
           <div class="form" style="margin-top:10px">
-            <div class="grade g2">
-              <div class="campo"><label>Tipo</label><select id="vozTipo">
-                <option value="despesa">Despesa</option><option value="receita">Receita</option>
-                <option value="tarefa">Tarefa</option><option value="trading" selected>Operação (trading)</option></select></div>
-              <div class="campo"><label>Ativo</label><select id="vozAtivo">${opcoesDe(ativos, ativoSel)}</select></div>
-            </div>
+            <div class="campo"><label>Ativo</label><select id="vozAtivo">${opcoesDe(ativos, ativoSel)}</select></div>
             <div class="grade g2">
               <div class="campo"><label>Direção</label><select id="vozDirecao">
                 ${p.direcao ? '' : '<option value="">Selecione</option>'}
@@ -1582,13 +2019,9 @@ const Central = (() => {
             </div>
             <div class="campo"><label>Observações (sua explicação)</label>
               <textarea id="vozObs" rows="3" maxlength="1000">${esc(p.obs || texto)}</textarea></div>
-          </div>
-          <div class="modal-acoes"><button class="btn sec" id="vozCanc">Cancelar</button>
-            <button class="btn" id="vozSalvar">Salvar operação aberta</button></div></div>`;
-        $('vozTipo').onchange = () => vozPrevia($('vozTipo').value);
-        $('vozCanc').onclick = fecharModal;
+          </div>`, 'Salvar operação aberta');
         const nTrade = id => { const v = String($(id).value).trim(), n = vozNum(v); return n === null ? v : String(n); };
-        $('vozSalvar').onclick = async e => {
+        salvar(async e => {
           if (!$('vozAtivo').value) return aviso('Escolha o ativo.', 'erro');
           if (!nTrade('vozEntrada')) return aviso('Informe o preço de entrada.', 'erro');
           if (!$('vozDirecao').value) return aviso('Escolha compra ou venda.', 'erro');
@@ -1606,89 +2039,80 @@ const Central = (() => {
           // a pergunta usa a mesma janela: só depois de ler os campos
           if (td.hojeStatus && td.hojeStatus.parar &&
               !await confirmar('Limite do dia atingido', 'Você já bateu o seu limite de hoje. A regra que você mesmo definiu diz para parar. Registrar mesmo assim?', 'Registrar mesmo assim')) return;
-          executar(e.target, () => api('trading.salvar', d), 'Operação registrada como aberta.')
-            .then(() => { fecharModal(); ir(estado.atual === 'trading' ? 'trading' : estado.atual); }, () => {});
-        };
-        caixa.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-        return;
+          gravar(e, () => api('trading.salvar', d), 'Trading: operação registrada como aberta.');
+        });
+      },
+      async fechar(p, c, vale) {
+        const td = await vozLer('trading.dados', {}); if (!vale()) return;
+        const abertas = td.trades.filter(x => x.Status === 'ABERTA');
+        if (!abertas.length) return levar('trading', 'Não há operação aberta para fechar.');
+        const f = vozNorm(frase()).replace(/[^a-z0-9]/g, ''), t = abertas.find(x => f.indexOf(vozNorm(x.Ativo).replace(/[^a-z0-9]/g, '')) >= 0) || abertas[0];
+        const agora = new Date(), hora = String(agora.getHours()).padStart(2, '0') + ':' + String(agora.getMinutes()).padStart(2, '0');
+        const saida = x => p.entrada != null ? p.entrada : p.noStop ? x.Stop : p.noAlvo ? x.Alvo : '';
+        const rotulos = abertas.map(x => ({ ID: x.ID, Nome: `${x.Ativo} · ${x.Direcao} · ${vozPreco(x.Entrada)} · ${datas.br(x.AberturaData).slice(0, 5)}` }));
+        mostrar('fechar', `<div class="form" style="margin-top:10px">${campoDe('Operação', `<select id="vozOper">${opcoes(rotulos, t.ID)}</select>`)}
+          <div class="grade g2">${campoDe('Preço de saída', `<input id="vozSaida" inputmode="decimal" value="${saida(t) ? vozPreco(saida(t)) : ''}">`)}${campoDe('Custos (opcional)', '<input id="vozCustos" inputmode="decimal" placeholder="0,00">')}</div>
+          <div class="grade g2">${campoData('Data da saída', p.data, HOJE)}${campoDe('Hora da saída', `<input id="vozHora" type="time" value="${p.hora || hora}">`)}</div></div>`, 'Fechar operação');
+        $('vozOper').onchange = () => { const x = saida(abertas.find(y => y.ID === $('vozOper').value)); $('vozSaida').value = x ? vozPreco(x) : ''; };
+        salvar(e => {
+          const x = abertas.find(y => y.ID === $('vozOper').value), s = vozNum($('vozSaida').value), custos = $('vozCustos').value.trim(), d = { ID: x.ID, _versao: x.AtualizadoEm };
+          if (!s) return aviso('Informe o preço de saída.', 'erro');
+          if (custos && vozNum(custos) === null) return aviso('Confira os custos.', 'erro');
+          ['Ativo', 'Direcao', 'Moeda', 'Lote', 'Entrada', 'AberturaData', 'AberturaHora', 'Stop', 'Alvo', 'Risco', 'Setup', 'Custos'].forEach(k => d[k] = x[k]);
+          Object.assign(d, { Saida: String(s), FechamentoData: $('vozData').value, FechamentoHora: $('vozHora').value }, custos ? { Custos: String(vozNum(custos)) } : {});
+          gravar(e, async () => { const r = await api('trading.salvar', d); aviso('Trading: encerrada com resultado de ' + dinheiro(r.ResultadoLiquido, r.Moeda) + '.', 'ok'); });
+        });
+      },
+      async revisao(p, c, vale) {
+        const r = (await vozLer('revisao.semana', {})).revisao || {}; if (!vale()) return;
+        const CAMPOS = [['Vitorias', 'O que foi bom'], ['Melhorar', 'O que melhorar'], ['Foco', 'Foco da próxima semana']], qual = CAMPOS.some(x => x[0] === p.campo) ? p.campo : 'Vitorias';
+        mostrar('revisao', `<div class="form" style="margin-top:10px"><div class="grade g2">${campoDe('Parte da revisão', `<select id="vozParte">${CAMPOS.map(([k, n]) => `<option value="${k}" ${k === qual ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}
+            ${campoDe('Nota da semana', `<select id="vozNota"><option value="">Sem nota</option>${[1, 2, 3, 4, 5].map(n => `<option ${String(p.nota || r.Nota || '') === String(n) ? 'selected' : ''}>${n}</option>`).join('')}</select>`)}</div>
+          ${campoDe('Texto', `<textarea id="vozDesc" rows="3" maxlength="1000">${esc(p.campo === 'Nota' ? '' : p.descricao)}</textarea>`)}<div class="tiny" id="vozJa"></div></div>`, 'Salvar na revisão');
+        const ja = () => { const x = r[$('vozParte').value]; $('vozJa').textContent = x ? 'Já escrito nesta semana: ' + x + '. O novo texto entra embaixo.' : ''; }; $('vozParte').onchange = ja; ja();
+        salvar(e => {
+          const k = $('vozParte').value, x = $('vozDesc').value.trim(), d = { Semana: HOJE, Vitorias: r.Vitorias || '', Melhorar: r.Melhorar || '', Foco: r.Foco || '', Nota: $('vozNota').value, _versao: r.AtualizadoEm };
+          if (!x && !d.Nota) return aviso('Escreva algo ou escolha a nota.', 'erro');
+          if (x) d[k] = d[k] ? d[k] + '\n' + x : x;
+          gravar(e, () => api('revisao.salvar', d), 'Revisão da semana salva.');
+        });
+      },
+      novo(p) {
+        const F = { habitos: ['habNovo', 'fhNome', 'hábito'], metas: ['meNova', 'mfNome', 'meta'], projetos: ['prNovo', 'pfNome', 'projeto'] }[p.modulo];
+        mostrar('', `<p style="margin:10px 0 0">${p.modulo === 'metas' ? 'Nova meta' : 'Novo ' + F[2]}${p.descricao ? ': <b>' + esc(p.descricao) + '</b>' : ''}. Vou abrir o formulário com o nome preenchido, e você completa o resto.</p>`, 'Abrir formulário');
+        salvar(async () => {
+          fecharModal(); ir(p.modulo);
+          for (let i = 0; i < 80 && estado.atual === p.modulo; i++) {   // espera a tela carregar
+            await new Promise(r => setTimeout(r, 150));
+            if ($('tela').querySelector('.carregando') || !$(F[0])) continue;
+            $(F[0]).click();
+            for (let j = 0; j < 20 && !$(F[1]); j++) await new Promise(r => setTimeout(r, 100));   // o formulário pode buscar dados antes de abrir
+            if (!$(F[1])) continue;
+            if (p.descricao) $(F[1]).value = p.descricao;
+            return $(F[1]).focus();
+          }
+        });
       }
+    };
+
+    async function vozPrevia(tipo, manter) {
+      const minha = ++vez, vale = () => minha === vez && caixa.isConnected;
+      ajuda(false);
       caixa.innerHTML = '<div class="voz-previa tiny">Entendendo…</div>';
-      let fin = null;
-      if (p.tipo !== 'tarefa') { try { fin = await vozDadosFin(); } catch (e) { if (!valeAinda()) return; caixa.innerHTML = ''; return aviso(e.message, 'erro'); } }
-      if (!valeAinda()) return;
-      const cats = fin ? fin.categorias.filter(c => c.Tipo === p.tipo && c.Ativo) : [];
-      const contas = fin ? fin.contas.filter(c => c.Ativa) : [];
-      const palpite = vozCategoria(texto, cats);
-      let ultConta = ''; try { ultConta = localStorage.getItem('cg_fin_conta') || ''; } catch (e) {}
-      // conta falada na frase ("no Santander"); sem ela, a última usada; sem ela, a primeira que entra no total
-      const falada = contas.map(c => ({ c, m: vozNorm(p.descricao).match(new RegExp('(?:^|\\s+)(?:(?:no|na|do|da|pelo|pela|com|o|a|conta|cartao|pix)\\s+)*' + vozNorm(c.Nome).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?=\\s|$)')) })).find(x => x.m);
-      if (falada && !manter) p.descricao = (p.descricao.slice(0, falada.m.index) + p.descricao.slice(falada.m.index + falada.m[0].length)).trim();
-      const contaPadrao = (manter && manter.conta) || (falada ? falada.c.ID : contas.some(c => c.ID === ultConta) ? ultConta : ((contas.find(c => c.Tipo === 'corrente' && c.IncluirNoTotal && !c.Reserva) || contas.find(c => c.Tipo === 'corrente') || contas[0] || {}).ID || ''));
-      caixa.innerHTML = `<div class="voz-previa">
-        ${vozTopo('Confira antes de salvar')}
-        ${p.tipo === 'despesa' && /\bcartao\b|\bparcel|\b\d{1,2} ?x\b|\b\d{1,2} vezes\b/.test(vozNorm(texto)) ? '<div class="tiny" style="color:var(--amber-ink);margin-top:6px">Aqui sai direto da conta, de uma vez só. Se foi no cartão ou parcelado, lance em Finanças, na opção do cartão, para entrar na fatura.</div>' : ''}
-        <div class="form" style="margin-top:10px">
-          <div class="grade g2">
-            <div class="campo"><label>Tipo</label><select id="vozTipo">
-              <option value="despesa" ${p.tipo === 'despesa' ? 'selected' : ''}>Despesa</option>
-              <option value="receita" ${p.tipo === 'receita' ? 'selected' : ''}>Receita</option>
-              <option value="tarefa" ${p.tipo === 'tarefa' ? 'selected' : ''}>Tarefa</option>
-              <option value="trading">Operação (trading)</option></select></div>
-            <div class="campo" id="vozValorCampo"><label>Valor</label><input id="vozValor" inputmode="decimal" placeholder="0,00" value="${p.valor != null ? num(p.valor, 2) : ''}"></div>
-          </div>
-          <div class="campo"><label id="vozDescRot">Descrição</label><input id="vozDesc" maxlength="200" value="${esc(p.descricao)}" placeholder="Ex.: Cimento"></div>
-          <div class="grade g2">
-            <div class="campo"><label id="vozDataRot">Data</label><input id="vozData" type="date" value="${esc(p.data)}"></div>
-            <div class="campo" id="vozCatCampo"><label>Categoria</label><select id="vozCat">
-              <option value="">Sem categoria</option>
-              ${cats.map(c => `<option value="${c.ID}" ${c.ID === palpite ? 'selected' : ''}>${esc(c.Nome)}</option>`).join('')}</select></div>
-          </div>
-          <div class="grade g2" id="vozContaLinha">
-            <div class="campo"><label>Conta</label><select id="vozConta">
-              ${contas.map(c => `<option value="${c.ID}" ${c.ID === contaPadrao ? 'selected' : ''}>${esc(c.Nome)}</option>`).join('')}</select></div>
-            <label class="check" style="align-self:end;padding-bottom:10px"><input type="checkbox" id="vozPago" ${p.data <= (estado.hoje || datas.hojeLocal()) ? 'checked' : ''}> Já foi pago/recebido</label>
-          </div>
-        </div>
-        <div class="modal-acoes"><button class="btn sec" id="vozCanc">Cancelar</button>
-          <button class="btn" id="vozSalvar">Salvar</button></div></div>`;
-      const ajustar = () => { const t = $('vozTipo').value, tarefa = t === 'tarefa';
-        $('vozValorCampo').classList.toggle('hide', tarefa);
-        $('vozCatCampo').classList.toggle('hide', tarefa);
-        $('vozContaLinha').classList.toggle('hide', tarefa);
-        $('vozDescRot').textContent = tarefa ? 'Tarefa' : 'Descrição';
-        $('vozDataRot').textContent = tarefa ? 'Prazo' : 'Data'; };
-      // trocar o tipo traz as categorias e contas do tipo novo e mantém o que já foi corrigido
-      $('vozTipo').onchange = () => { const t = $('vozTipo').value; if (t === 'trading') return vozPrevia(t);
-        vozPrevia(t, { valor: vozNum($('vozValor').value), descricao: $('vozDesc').value.trim(), data: $('vozData').value, conta: $('vozConta').value }); };
-      ajustar();
-      $('vozCanc').onclick = fecharModal;
-      $('vozSalvar').onclick = e => {
-        const tipo = $('vozTipo').value, desc = $('vozDesc').value.trim(), data = $('vozData').value;
-        if (tipo === 'tarefa') {
-          if (!desc) return aviso('Diga qual é a tarefa.', 'erro');
-          return executar(e.target, () => api('tarefas.salvar', { Titulo: desc, Prazo: data }), 'Tarefa adicionada.')
-            .then(() => { fecharModal(); ir(estado.atual); }, () => {});
-        }
-        const valor = vozNum($('vozValor').value);
-        if (!valor) return aviso('Informe o valor. Ex.: "gastei 80 reais de cimento".', 'erro');
-        if (!data) return aviso('Informe a data.', 'erro');
-        const dados = { Modo: tipo, Valor: valor, Data: data, Descricao: desc, CategoriaID: $('vozCat').value,
-          ContaID: $('vozConta').value, Pago: $('vozPago').checked, Repetir: '', Parcelas: 2 };
-        try { if (dados.ContaID) localStorage.setItem('cg_fin_conta', dados.ContaID); } catch (err) {}
-        // passou do teto do planejado: a mesma pergunta das outras telas (lazer ou sobra)
-        const lancar = async () => {
-          const r = await api('fin.lancar', tipo === 'despesa' ? Object.assign({ PerguntarCobertura: true }, dados) : dados);
-          if (!r || !r.perguntar) return r;
-          const de = await ModFinancas.perguntarCobertura(r.perguntar);
-          if (!de) throw new Error('Nada foi salvo. Mude o lançamento ou toque em Cancelar.');
-          return api('fin.lancar', Object.assign({ Cobertura: de }, dados));
-        };
-        executar(e.target, lancar, tipo === 'receita' ? 'Receita lançada.' : 'Despesa lançada.')
-          .then(() => { vozFin = null; fecharModal(); ir(estado.atual); }, () => {});
-      };
-      caixa.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      const c = await vozContexto(); if (!vale()) return;
+      // ele respondeu à pergunta falando ("é tarefa"): volta para a frase que estava esperando
+      const resposta = !tipo && duvida && duvida !== frase() ? vozResposta(frase()) : '';
+      if (resposta) { campo.value = duvida; tipo = resposta; }
+      const p = Object.assign(vozInterpretar(frase(), HOJE, Object.assign({ tipo }, c)), manter);
+      if (p.tipo === 'duvida') return escolherArea(p.provaveis, `Não entendi para onde vai “${frase()}”. É para:`);
+      duvida = '';
+      if (p.tipo === 'abrir' && !p.motivo) { fecharModal(); return ir(p.modulo); }
+      if (p.tipo === 'abrir') return levar(p.modulo, p.motivo);
+      if (p.tipo === 'pergunta') return levar(p.modulo || 'inicio', 'Por aqui eu registro e abro telas. A resposta está nesta:');
+      try { await telas[p.tipo](p, c, vale); } catch (e) { if (vale()) { caixa.innerHTML = ''; aviso(e.message, 'erro'); } }
     }
   }
+
 
   return { vozAbrir, vozInterpretar, naFilaTarefa, iniciar, ir, api, aviso, abrirModal, fecharModal, confirmar, executar, esc, $, estado, datas, dinheiro, minutos, acoesTopo, NOMES_MES, num, etapasHTML, ligarEtapas, barraProgresso, barras, colunas, apiTela, gravadorTela, lerRapido, guardar, digitando, gravarOuGuardar, lerFila, VERSAO_TELA, NOVIDADES };
 })();
