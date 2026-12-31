@@ -871,8 +871,9 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.12.1';
+  const VERSAO_TELA = '1.12.2';
   const NOVIDADES = [
+    'Finanças › Lançamentos: lazer, comida e outros gastos planejados aparecem pelo nome, com o que ainda resta no mês.',
     'Finanças › Resumo: gráfico do mês com a receita em 100% e quanto a despesa, o guardado e a sobra representam dela.',
     'Finanças › Resumo: "Quanto guardar por mês" e o dinheiro que vai para a caixinha saem da sobra.',
     'Finanças › Resumo: "Saldo dia a dia" mostra o dia mais apertado do mês.',
@@ -4795,7 +4796,9 @@ const ModFinancas = (() => {
       return true;
     });
     const rec = lista.filter(l => l.Tipo === 'receita' && !l.CartaoID).reduce((s, l) => s + l.Valor, 0);
-    const des = lista.filter(l => l.Tipo === 'despesa').reduce((s, l) => s + l.Valor, 0);
+    // lazer, comida e o que mais tiver valor planejado: entra aqui só o que ainda resta, porque o já gasto está na lista
+    const plan = f.origem || (f.tipo && f.tipo !== 'despesa') ? [] : contaDoMes(d).despesas.filter(g => g.resta > 0 && (!f.cat || f.cat === g.ID));
+    const des = lista.filter(l => l.Tipo === 'despesa').reduce((s, l) => s + l.Valor, 0) + plan.reduce((s, g) => s + g.resta, 0);
     const dias = [...new Set(lista.map(l => l.Data))];
     const tops = d.categorias.filter(c => !c.PaiID);
     return `<div class="painel" style="padding:12px 14px">
@@ -4806,9 +4809,12 @@ const ModFinancas = (() => {
             <optgroup label="Cartões">${d.cartoes.map(c => `<option value="${c.ID}" ${f.origem === c.ID ? 'selected' : ''}>${esc(c.Nome)}</option>`).join('')}</optgroup></select>
           <select id="fnCat"><option value="">Todas as categorias</option>${tops.map(c => `<option value="${c.ID}" ${f.cat === c.ID ? 'selected' : ''}>${c.Tipo === 'receita' ? '↑ ' : ''}${esc(c.Nome)}</option>`).join('')}</select>
         </div>
-        <div class="tiny" style="margin:10px 0 2px">${pl(lista.length, 'lançamento', 'lançamentos')} · receitas <b class="positive">${R$(rec)}</b> · despesas <b class="negative">${R$(des)}</b></div>
+        <div class="tiny" style="margin:10px 0 2px">${pl(lista.length, 'lançamento', 'lançamentos')}${plan.length ? ' e ' + pl(plan.length, 'gasto planejado', 'gastos planejados') : ''} · receitas <b class="positive">${R$(rec)}</b> · despesas <b class="negative">${R$(des)}</b></div>
         ${lista.some(l => l.CartaoID) ? '<div class="tiny">Compras no cartão aparecem no mês em que a fatura vence. A data mostrada é a da compra.</div>' : ''}
       </div>
+      ${plan.length ? `<div class="in-card" style="margin-top:12px"><div class="fn-dia" style="margin-top:0">Planejado para ${nomeMes(d.mes)}</div>
+        ${plan.map(g => `<button class="fm-prox" data-aba-ir="planejamento"><span class="fn-ponto" style="flex:none;background:${esc(corCat(g.ID))}"></span><span style="flex:1;min-width:0">${esc(cat(g.ID).Nome)}<small>${g.valor > 0 ? `planejado ${R$(g.limite)} · ${R$(g.valor)} já ${g.valor === 1 ? 'lançado' : 'lançados'} abaixo` : 'planejado para o mês'}</small></span><b class="fn-valor negative">−${R$(g.resta)}</b>${ic('dir')}</button>`).join('')}
+        <div class="tiny" style="margin-top:6px">Quando você lança um gasto dessas categorias, ele sai daqui e entra na lista. Toque para mudar o valor.</div></div>` : ''}
       <div class="in-card" style="margin-top:12px">${dias.map(dia => `<div class="fn-dia">${datas.extenso(dia)}</div>${lista.filter(l => l.Data === dia).map(l => linhaLanc(l)).join('')}`).join('')
         || '<div class="vazio">Nenhum lançamento com esses filtros. Use o botão <b>+ Novo</b>.</div>'}</div>`;
   }
