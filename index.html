@@ -460,9 +460,9 @@
   .fm-linha{border-bottom:1px solid var(--line)}.fm-linha:last-child{border-bottom:0}.fm-linha summary{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 0;cursor:pointer;list-style:none}.fm-linha summary::-webkit-details-marker{display:none}
   .fm-linha summary .txt{flex:1;min-width:0;font-size:15px}.fm-linha summary .i{width:16px;height:16px;color:var(--muted);flex:none;transition:transform .2s}.fm-linha[open] summary .i{transform:rotate(180deg)}.fm-itens{padding:0 0 8px 18px}
   .fm-saldos{margin-top:14px}
-  :root{--g-rec:#3987E5;--g-des:#E0604F;--g-gua:#9A7FE8;--g-sob:#2FA56A}[data-tema="claro"]{--g-rec:#2A78D6;--g-des:#D0493C;--g-gua:#7A5CD0;--g-sob:#2F8A4E}
+  :root{--g-rec:#3987E5;--g-des:#D98A1F;--g-fal:#E23B4E;--g-gua:#9A7FE8;--g-sob:#2FA56A}[data-tema="claro"]{--g-rec:#2A78D6;--g-des:#D9731A;--g-fal:#B8232F;--g-gua:#7A5CD0;--g-sob:#2F8A4E}
   .fm-graf{display:grid;gap:14px;margin:16px 0 4px}.fm-g-top{display:flex;align-items:baseline;gap:8px;font-size:15px}.fm-g-top>span{flex:1;min-width:0}.fm-g-top b{font-variant-numeric:tabular-nums;white-space:nowrap}.fm-g-top .pct{min-width:54px;text-align:right;font-size:17px}
-  .fm-g-trilho{position:relative;height:14px;margin-top:5px;border-radius:4px;background:var(--surface-3)}.fm-g-trilho i{position:absolute;top:0;bottom:0;border-radius:4px;min-width:3px}.fm-g-trilho i.falta{background:repeating-linear-gradient(135deg,var(--g-des) 0 5px,transparent 5px 9px);box-shadow:inset 0 0 0 1.5px var(--g-des)}
+  .fm-g-trilho{position:relative;height:14px;margin-top:5px;border-radius:4px;background:var(--surface-3)}.fm-g-trilho i{position:absolute;top:0;bottom:0;border-radius:4px;min-width:3px}.fm-g-trilho i.falta{background:repeating-linear-gradient(135deg,var(--g-fal) 0 5px,transparent 5px 9px);box-shadow:inset 0 0 0 1.5px var(--g-fal)}
   .fm-graf small{display:block;font-size:12.5px;color:var(--text-soft);margin-top:3px}
   .fm-campo{display:flex;align-items:flex-end;gap:10px;margin-top:10px}.fm-campo label{flex:1;min-width:0;margin:0;font-size:13px;color:var(--text-soft)}.fm-campo input{width:100%;margin-top:4px;font-size:16px}.fm-sug{padding:12px 0;margin-top:4px;border-top:1px solid var(--line)}
   .fm-dia{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:10px;padding:10px 8px;border-top:1px solid var(--line);font-size:14px}.fm-dia b{font-variant-numeric:tabular-nums;white-space:nowrap}.fm-dia small{display:block;font-size:12.5px;color:var(--text-soft)}.fm-dia>:last-child{text-align:right}.fm-dia.min{background:var(--amber-soft);border-radius:8px}
@@ -871,7 +871,7 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.12.0';
+  const VERSAO_TELA = '1.12.1';
   const NOVIDADES = [
     'Finanças › Resumo: gráfico do mês com a receita em 100% e quanto a despesa, o guardado e a sobra representam dela.',
     'Finanças › Resumo: "Quanto guardar por mês" e o dinheiro que vai para a caixinha saem da sobra.',
