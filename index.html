@@ -477,10 +477,9 @@
   .so-leitor{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0!important}
   .fn-topo{align-items:center;justify-content:flex-start;gap:12px 24px}.fn-topo .abas{margin-bottom:0}.fn-mes{margin-left:auto}
   .fn-dentro{display:flex;gap:18px}.fn-dentro button{background:none;color:var(--text-soft);font-size:15px;font-weight:600;padding:9px 1px;border-bottom:2px solid transparent;border-radius:0;white-space:nowrap}.fn-dentro button.ativo{color:var(--text);border-bottom-color:var(--primary)}
-  .fm-pode>summary{display:block;cursor:pointer;list-style:none}.fm-pode>summary::-webkit-details-marker{display:none}.fm-pode>summary>span{display:block}
+  .fm-mais>summary{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;cursor:pointer;list-style:none;font-size:15px;font-weight:600;color:var(--primary-strong)}.fm-mais>summary::-webkit-details-marker{display:none}.fm-mais>summary .i{width:16px;height:16px;transition:transform .2s}.fm-mais[open]>summary .i{transform:rotate(180deg)}.fm-mais[open]>summary .abrir,.fm-mais:not([open])>summary .fechar{display:none}.fm-mais>.in-card+.in-card{margin-top:14px}
   .fm-num{font-size:42px;font-weight:700;letter-spacing:-1.2px;line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap}
   .fm-quando{font-size:14px;color:var(--text-soft);margin-top:2px}.fm-nota{font-size:14px;line-height:1.45;color:var(--text-soft);margin-top:8px}.fm-nota b{color:var(--text);white-space:nowrap}
-  .fm-pode>summary>.fm-abre{display:flex;align-items:center;gap:6px;margin-top:10px;font-size:14px;font-weight:600;color:var(--primary-strong);min-height:32px}.fm-abre i{font-style:normal}.fm-abre .i{width:16px;height:16px;transition:transform .2s}.fm-pode[open] .fm-abre .i{transform:rotate(180deg)}.fm-pode[open] .abrir,.fm-pode:not([open]) .fechar{display:none}
   .fm-rapido{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
   .fm-rapido button{display:flex;flex-direction:column;align-items:center;gap:6px;padding:4px 2px;background:none;color:var(--text);font-size:13px;font-weight:600}
   .fm-rapido button>span{display:grid;place-items:center;width:52px;height:52px;border-radius:16px;background:var(--surface-3);color:var(--text)}.fm-rapido .i{width:24px;height:24px}
@@ -901,21 +900,17 @@ function contaAteReceber(q, hoje) {
   const quem = /^quinzena/i.test(q.nome) ? 'a quinzena' : q.salario ? 'o salário' : 'o próximo dinheiro', Quem = quem.slice(2, 3).toUpperCase() + quem.slice(3);
   const nomes = l => l.slice(0, 2).map(m => esc(m.nome) + ' ' + dm(m.data)).join(', ') + (l.length > 2 ? ' e mais ' + (l.length - 2) : '');
   const linha = (rot, sub, val, cls) => `<div class="linha-mini"><span>${rot}${sub ? `<small>${sub}</small>` : ''}</span><b class="${cls || ''}">${val}</b></div>`;
-  const plano = q.gastar === undefined ? q.plano : q.gastar, guarda = arr(q.plano - plano), usaPlano = q.temPlano && q.livre > 0, valor = usaPlano ? Math.min(plano, q.livre) : q.livre, sobra = arr(q.livre - q.plano), obs = [];
-  let sub = '';
+  const obs = [];
   if (q.livre <= 0) obs.push(q.livre + q.guardar < 0 ? 'As contas até lá passam do que você tem. Evite gasto novo.' : 'Até lá o dinheiro dá, mas as contas logo depois vão precisar dele. Evite gasto novo.');
-  else if (usaPlano && plano <= 0) sub = `O planejado deste mês já foi todo usado. Ainda dá para gastar <b>${R(q.livre)}</b>, mas sai do que você ia guardar.`;
-  else if (usaPlano && plano <= q.livre) sub = `É o que você planejou até lá. Se não passar disso, sobram <b>${R(Math.max(0, sobra))}</b>${guarda > 0 ? `, fora os ${R(guarda)} para guardar` : ''}.`;
-  else if (usaPlano) sub = `O planejado até lá é <b>${R(plano)}</b>: gaste <b>${R(arr(plano - q.livre))}</b> a menos para não faltar.`;
-  if (q.segurar && q.segurar.valor < valor) obs.push(q.segurar.valor > 0 ? `Até ${dm(q.segurar.ate)}, gaste no máximo <b>${R(q.segurar.valor)}</b>: tem conta vencendo antes de o dinheiro entrar.` : `Antes de ${dm(q.segurar.ate)} faltam <b>${R(q.segurar.valor)}</b> para as contas.`);
+  if (q.segurar && q.segurar.valor < q.livre) obs.push(q.segurar.valor > 0 ? `Antes de ${dm(q.segurar.ate)}, use no máximo <b>${R(q.segurar.valor)}</b>: o resto ainda vai entrar.` : `Antes de ${dm(q.segurar.ate)} faltam <b>${R(q.segurar.valor)}</b> para as contas.`);
   if (q.naoEntrou.length) obs.push(`${nomes(q.naoEntrou)} ainda não entrou, por isso não está na conta.`);
   const quando = q.esperando ? (q.dias === 0 && q.data === hoje ? Quem + ' é hoje e ainda não entrou' : Quem + ' era para ' + dm(q.data) + ' e ainda não entrou') : Quem + ' em ' + dm(q.data) + ' · ' + (q.dias === 1 ? 'falta 1 dia' : 'faltam ' + q.dias + ' dias');
   const linhas = linha('Nas contas hoje', '', (q.saldo < 0 ? '− ' : '') + R(q.saldo), q.saldo < 0 ? 'negative' : '')
-    + linha('Entra antes', q.entra.length ? nomes(q.entra) : 'nada previsto', q.entra.length ? '+ ' + R(q.entraTotal) : '—', q.entra.length ? 'positive' : '')
-    + linha('Vence antes', q.sai.length ? nomes(q.sai) : 'nenhuma conta ou fatura', q.sai.length ? '− ' + R(q.saiTotal) : '—', q.sai.length ? 'negative' : '')
+    + linha('Ainda vai entrar', q.entra.length ? nomes(q.entra) : 'nada previsto', q.entra.length ? '+ ' + R(q.entraTotal) : '—', q.entra.length ? 'positive' : '')
+    + linha('Contas para pagar', q.sai.length ? nomes(q.sai) : 'nenhuma conta ou fatura', q.sai.length ? '− ' + R(q.saiTotal) : '—', q.sai.length ? 'negative' : '')
     + (q.guardar > 0 ? linha('Guardar para depois', 'as contas logo depois passam do que vai entrar', '− ' + R(q.guardar), 'negative') : '')
-    + (usaPlano ? linha('<b>No máximo</b>', 'gastando tudo isso, não sobra para guardar', (q.livre < 0 ? '− ' : '') + R(q.livre)) : '');
-  return { titulo: (q.livre < 0 ? 'Falta até ' : 'Pode gastar até ') + quem, quando, valor, texto: R(valor), falta: q.livre < 0, sub, obs, linhas, porDia: valor > 0 && q.dias > 1 ? 'dá ' + R(Math.floor(valor / q.dias)).replace(/,00$/, '') + ' por dia' : '' };
+    + linha(q.livre < 0 ? '<b>Falta</b>' : '<b>Livre</b>', '', R(q.livre), (q.livre < 0 ? 'negative' : 'dinheiro') + ' fim');
+  return { titulo: (q.livre < 0 ? 'Falta até ' : 'Livre até ') + quem, quando, valor: q.livre, texto: R(q.livre), falta: q.livre < 0, obs, linhas };
 }
 function pl(n, um, varios) { return n + ' ' + (Number(n) === 1 ? um : varios); }
 </script>
@@ -944,16 +939,10 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.14.0';
+  const VERSAO_TELA = '1.15.0';
   const NOVIDADES = [
-    'Finanças ficou mais simples: um número só no topo, quanto você pode gastar até a quinzena. Toque em "Ver a conta" para entender.',
-    'São 4 abas: Resumo, Lançamentos, Planejamento e Contas. Ano, contas fixas, reserva, cartões e categorias ficam dentro delas.',
-    'Lançar ficou rápido: valor, categoria e salvar. O que se repete vem preenchido com um toque.',
-    'Recebeu? O app pergunta onde o dinheiro entrou, e quanto ficou em dinheiro se você trocou só uma parte.',
-    'Conta Dinheiro: "Troquei por Pix" e "Acertar o que sobrou", sem lançar gasto por gasto.',
-    'Busca em Lançamentos: escreva "iFood" e veja quanto gastou, mês a mês.',
-    'O Resumo compara os gastos com o mês passado.',
-    'O microfone foi para o menu e não cobre mais os valores.'
+    'O número do topo agora é o dinheiro livre até a quinzena: o que tem nas contas, mais o que vai entrar, menos as contas para pagar. A conta aparece logo embaixo.',
+    'O Resumo ficou menor: dinheiro livre, botões de lançar e contas a pagar. O resto está em "Ver mais detalhes".'
   ];
 
   /* ---------- datas aaaa-mm-dd (sem fuso) ---------- */
@@ -2350,8 +2339,8 @@ const ModInicio = (() => {
       <div class="painel-cab"><h2>${x.titulo}</h2></div>
       <div class="in-fin-rot">${x.quando}</div>
       <div class="in-fin-saldo ${x.falta ? 'negative' : 'dinheiro'}">${x.texto}</div>
-      ${[x.sub].concat(x.obs).filter(Boolean).map(o => `<div class="in-fin-obs">${o}</div>`).join('')}
       <div class="linhas">${x.linhas}</div>
+      ${x.obs.map(o => `<div class="in-fin-obs">${o}</div>`).join('')}
     </div>`;
   }
 
@@ -4535,15 +4524,16 @@ const ModFinancas = (() => {
         <li>Contas que se repetem (aluguel, salário, assinaturas) você marca como <b>fixa</b> uma vez só.</li></ol>
       <div class="btn-linha" style="margin-top:14px"><button class="btn" data-acao="novaConta">+ Cadastrar conta</button><button class="btn sec" data-acao="novoCartao">+ Cadastrar cartão</button></div></div>`;
     const atual = d.mes === d.hoje.slice(0, 7), lista = [atual ? mesCard(d, true) : '', diasCard(d), proximosBloco(d), guardarCard(d), sugCard(d), simCard(d)].filter(Boolean).join('');
-    const antes = `${atual ? podeCard(d) : mesCard(d)}${acoesRapidas()}${passouCard(d, true)}${pagarCard(d)}`, depois = `${compararCard(d)}${lista ? `<div class="in-card fm-lista"><div class="in-card-cab"><span>Ver mais</span></div>${lista}</div>` : ''}`;
+    const mais = (lista ? `<div class="in-card fm-lista">${lista}</div>` : '') + compararCard(d);
+    const antes = `${atual ? podeCard(d) : mesCard(d)}${acoesRapidas()}${passouCard(d, true)}`, depois = `${pagarCard(d)}${mais ? `<details class="fm-mais" id="fmMais" ${st.maisAberto ? 'open' : ''}><summary>${ic('abaixo')} <span class="abrir">Ver mais detalhes</span><span class="fechar">Ver menos</span></summary>${mais}</details>` : ''}`;
     return `<div class="in-grade"><div class="in-col">${antes}</div><div class="in-col">${depois}</div></div>`;
   }
-  /** O número do topo: quanto dá para gastar até o próximo dinheiro entrar. Tocar mostra a conta. */
+  /** O número do topo: o dinheiro livre até o próximo salário, com a conta logo embaixo. */
   function podeCard(d) {
     if (!d.ateReceber) return `<div class="in-card fm-pode"><div class="fm-rot">Nas suas contas hoje</div><div class="fm-num ${d.saldoTotal < 0 ? 'negative' : 'dinheiro'}">${R$(d.saldoTotal)}</div><div class="tiny">Cadastre seu salário em Planejamento › Contas fixas para ver quanto dá para gastar até ele cair.</div></div>`;
     const x = contaAteReceber(d.ateReceber, d.hoje);
-    return `<details class="in-card fm-pode" id="fmPode" ${st.podeAberto ? 'open' : ''}><summary><span class="fm-rot">${x.titulo}</span><span class="fm-num ${x.falta ? 'negative' : 'dinheiro'}">${x.texto}</span>
-        <span class="fm-quando">${x.quando}${x.porDia ? ' · <b>' + x.porDia + '</b>' : ''}</span>${[x.sub].concat(x.obs).filter(Boolean).map(o => `<span class="fm-nota">${o}</span>`).join('')}<span class="fm-abre">${ic('abaixo')} <i class="abrir">Ver a conta</i><i class="fechar">Fechar a conta</i></span></summary><div class="fn-caixa">${x.linhas}</div></details>`;
+    return `<div class="in-card fm-pode" id="fmPode"><div class="fm-rot">${x.titulo}</div><div class="fm-num ${x.falta ? 'negative' : 'dinheiro'}">${x.texto}</div><div class="fm-quando">${x.quando}</div>
+      <div class="fn-caixa">${x.linhas}</div>${x.obs.map(o => `<div class="fm-nota">${o}</div>`).join('')}</div>`;
   }
   const acoesRapidas = () => `<div class="fm-rapido">${[['despesa', 'baixo', 'Despesa'], ['receita', 'cima', 'Receita'], ['cartao', 'cartao', 'Cartão'], ['transferencia', 'transferir', 'Transferir']].map(a => `<button data-rapido="${a[0]}"><span class="${a[0]}">${ic(a[1])}</span>${a[2]}</button>`).join('')}</div>`;
   /** O que falta pagar e receber, com as faturas junto, na ordem do vencimento. */
@@ -5084,7 +5074,7 @@ const ModFinancas = (() => {
     raiz.querySelectorAll('[data-troquei]').forEach(b => b.onclick = () => novo('transferencia', { ContaID: b.dataset.troquei, ContaDestinoID: (st.d.contas.find(c => c.Ativa && c.Tipo === 'corrente' && c.IncluirNoTotal) || {}).ID, Descricao: 'Troca por Pix' }));
     raiz.querySelectorAll('[data-acertar]').forEach(b => b.onclick = () => formAcertar(st.d.contas.find(c => c.ID === b.dataset.acertar)));
     if ($f('fmComp')) $f('fmComp').onclick = () => { st.compTudo = !st.compTudo; desenhar(); };
-    [['fmPode', 'podeAberto'], ['fmMes', 'mesAberto'], ['fmProx', 'proxAberto'], ['fmGuarda', 'guardaAberto']].forEach(x => { const e = $f(x[0]); if (e) e.ontoggle = () => { st[x[1]] = e.open; }; });
+    [['fmMais', 'maisAberto'], ['fmMes', 'mesAberto'], ['fmProx', 'proxAberto'], ['fmGuarda', 'guardaAberto']].forEach(x => { const e = $f(x[0]); if (e) e.ontoggle = () => { st[x[1]] = e.open; }; });
     ligarBusca();
     raiz.querySelectorAll('[data-ver-mes]').forEach(b => b.onclick = () => { st.mes = b.dataset.verMes; st.aba = 'resumo'; desenhar(); carregar(true); scrollTo(0, 0); });
     if ($f('fmDias')) $f('fmDias').ontoggle = e => { st.diasAberto = e.target.open; };
