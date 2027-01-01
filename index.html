@@ -503,6 +503,10 @@
   .fa-saldo i{width:100%;display:block;border-radius:3px 3px 0 0;background:var(--dinheiro);opacity:.85}.fa-saldo i.neg{background:var(--red)}
   .fa-saldo span{font-size:12px;color:var(--muted);margin-top:4px}
   .fa-cat{padding:8px 0;border-bottom:1px solid var(--line);cursor:pointer}.fa-cat:last-child{border-bottom:0}
+  /* valor e porcentagens descem para a linha de baixo quando não cabem ao lado do nome (v1.12.3) */
+  .fa-cat .in-prog-top{flex-wrap:wrap;gap:2px 8px}.fa-cat .in-prog-top>*{min-width:0;max-width:100%;overflow-wrap:anywhere}.fa-cat .in-prog-top>span{flex:0 1 auto}
+  .fa-saldo>div{min-width:0}
+  @media(max-width:480px){.fa-graf .fa-col small{font-size:10px;letter-spacing:-.4px;white-space:nowrap}}
   .fa-subs{margin:8px 0 2px 18px;padding:6px 10px;border-left:2px solid var(--line)}
   .fa-matriz td,.fa-matriz th{text-align:right;font-size:12px;padding:6px 7px;white-space:nowrap}.fa-matriz td:first-child,.fa-matriz th:first-child{text-align:left}
   /* Finanças: latão (dourado) como cor do dinheiro */
@@ -871,8 +875,9 @@ const Central = (() => {
   ];
 
   const estado = { atual: null, app: null, hoje: null };
-  const VERSAO_TELA = '1.12.2';
+  const VERSAO_TELA = '1.12.3';
   const NOVIDADES = [
+    'Finanças › Ano: a tela cabe certinho na largura do celular.',
     'Finanças › Lançamentos: lazer, comida e outros gastos planejados aparecem pelo nome, com o que ainda resta no mês.',
     'Finanças › Resumo: gráfico do mês com a receita em 100% e quanto a despesa, o guardado e a sobra representam dela.',
     'Finanças › Resumo: "Quanto guardar por mês" e o dinheiro que vai para a caixinha saem da sobra.',
@@ -5386,7 +5391,7 @@ const ModFinancas = (() => {
     const t = a.total, maxV = Math.max(1, ...a.meses.map(m => Math.max(m.receitas, m.despesas)));
     const graf = a.meses.map(m => `<div class="fa-col ${m.futuro ? 'futuro' : ''}" title="${mesCurto(m.mes)}: receitas ${R$(m.receitas)} · despesas ${R$(m.despesas)}${m.futuro ? ' (previsto)' : ''}">
         <div class="fa-barras"><i class="r" style="height:${Math.round(m.receitas / maxV * 100)}%"></i><i class="d ${a.maisGastou && a.maisGastou.mes === m.mes ? 'max' : ''}" style="height:${Math.round(m.despesas / maxV * 100)}%"></i></div>
-        <span>${mesCurto(m.mes)}</span><small class="${m.economia >= 0 ? 'positive' : 'negative'}">${m.receitas || m.despesas ? (m.economia >= 0 ? '+' : '−') + num(Math.abs(m.economia) / 1000, 1) + 'k' : ''}</small></div>`).join('');
+        <span>${mesCurto(m.mes)}</span><small class="${m.economia >= 0 ? 'positive' : 'negative'}">${m.receitas || m.despesas ? (m.economia >= 0 ? '+' : '−') + num(Math.abs(m.economia) / 1000, Math.abs(m.economia) >= 9950 ? 0 : 1) + 'k' : ''}</small></div>`).join('');
     const saldos = a.meses.filter(m => m.saldoFim != null && m.temDados), maxS = Math.max(1, ...saldos.map(m => Math.abs(m.saldoFim)));
     const comp = (c) => c.anterior == null ? '' : (() => { const dif = c.anterior ? Math.round((c.total - c.anterior) / c.anterior * 100) : null; return dif == null ? '' : `<span class="${dif > 0 ? 'negative' : 'positive'}" title="Ano anterior: ${R$(c.anterior)}">${dif > 0 ? '▲' : '▼'} ${Math.abs(dif)}%</span>`; })();
     const maxCat = Math.max(1, ...a.categorias.map(c => c.total));
